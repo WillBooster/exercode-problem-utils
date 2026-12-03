@@ -68,7 +68,7 @@
     "@types/html-encoding-sniffer": "3.0.2",
     "@willbooster/oxlint-config": "1.4.9",
     "@willbooster/wb": "24.3.3",
-    "build-ts": "21.0.39",
+    "build-ts": "21.0.40",
     "oxlint": "1.95.0",
     "oxlint-tsgolint": "7.0.2008"
   },
