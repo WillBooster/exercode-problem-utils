@@ -46,7 +46,7 @@
     "@ai-sdk/openai-compatible": "3.0.94",
     "@ai-sdk/xai": "5.0.48",
     "@exercode/problem-utils": "workspace:*",
-    "@willbooster/shared-lib": "11.4.1",
+    "@willbooster/shared-lib": "12.0.2",
     "ai": "7.0.179",
     "zod": "4.6.7"
   },
