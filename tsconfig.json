@@ -24,7 +24,7 @@
     "strict": true,
     "types": ["node", "vitest/globals", "bun"]
   },
-  "exclude": ["example/test/fixtures", "packages/*/test/fixtures", "test/fixtures"],
+  "exclude": ["test/fixtures"],
   "extends": [
     "@tsconfig/bun/tsconfig.json",
     "@tsconfig/node-lts/tsconfig.json",
@@ -34,14 +34,6 @@
   "include": [
     "*.config.mts",
     "*.config.ts",
-    "example/*.config.ts",
-    "example/scripts/**/*",
-    "example/src/**/*",
-    "example/test/**/*",
-    "packages/*/*.config.ts",
-    "packages/*/scripts/**/*",
-    "packages/*/src/**/*",
-    "packages/*/test/**/*",
     "packages/problem-utils-llm/src/**/*",
     "packages/problem-utils/src/**/*",
     "scripts/**/*",
