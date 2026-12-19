@@ -51,7 +51,7 @@
   },
   "dependencies": {
     "@exercode/problem-utils": "workspace:*",
-    "@willbooster/shared-lib": "12.2.0",
+    "@willbooster/shared-lib": "12.2.1",
     "highlight.js": "11.12.0",
     "html-encoding-sniffer": "7.0.0",
     "marked": "18.4.1",
@@ -67,7 +67,7 @@
     "@types/bun": "1.4.5",
     "@types/html-encoding-sniffer": "3.0.2",
     "@willbooster/oxlint-config": "1.4.9",
-    "@willbooster/wb": "24.4.4",
+    "@willbooster/wb": "24.4.6",
     "build-ts": "21.0.44",
     "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009"
