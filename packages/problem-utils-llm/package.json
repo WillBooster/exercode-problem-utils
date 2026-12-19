@@ -40,14 +40,14 @@
     "verify-full": "bun wb verify --full"
   },
   "dependencies": {
-    "@ai-sdk/amazon-bedrock": "5.0.155",
-    "@ai-sdk/google": "4.0.133",
-    "@ai-sdk/openai": "4.0.130",
-    "@ai-sdk/openai-compatible": "3.0.100",
-    "@ai-sdk/xai": "5.0.57",
+    "@ai-sdk/amazon-bedrock": "5.0.160",
+    "@ai-sdk/google": "4.0.138",
+    "@ai-sdk/openai": "4.0.133",
+    "@ai-sdk/openai-compatible": "3.0.104",
+    "@ai-sdk/xai": "5.0.61",
     "@exercode/problem-utils": "workspace:*",
     "@willbooster/shared-lib": "12.2.0",
-    "ai": "7.1.1",
+    "ai": "7.1.4",
     "zod": "4.6.7"
   },
   "devDependencies": {

@@ -34,7 +34,7 @@
     "verify-full": "bun wb verify --full"
   },
   "devDependencies": {
-    "@anolilab/multi-semantic-release": "4.6.3",
+    "@anolilab/multi-semantic-release": "4.6.4",
     "@exercode/problem-utils": "workspace:*",
     "@exercode/problem-utils-browser": "workspace:*",
     "@exercode/problem-utils-llm": "workspace:*",
