@@ -6,7 +6,7 @@ Embed each question as a fenced code block tagged `yaml question` inside the mat
 
 ## Question schema
 
-Every question needs `id` (unique within the material — course-wide uniqueness is a good habit but not required — matching `/^[0-9_a-z-]+$/`), `type`, and `question`. Optional common fields: `hint`, `explanation`, `isResubmittable`, `isSurvey` (a survey must omit `answerIndex` / `answerIndices` / `answerPattern`). Per-type fields (use no other fields):
+Every question needs `id` (unique within the material — course-wide uniqueness is a good habit but not required — matching `/^[0-9_a-z-]+$/`), `type`, and `question`. Optional common fields: `hint`, `explanation`, `difficulty` (`easy`, `normal`, or `hard`; an omitted value counts as `normal`), `isResubmittable`, `isSurvey` (a survey must omit `answerIndex` / `answerIndices` / `answerPattern`). Per-type fields (use no other fields):
 
 - `type: 'select'` (single choice): `options` (array of unique strings, min 1) and `answerIndex` (0-based number; use an array of numbers to accept multiple options as correct). `answerIndex` is required unless `isSurvey: true` and must be within the bounds of `options`.
 - `type: 'select_multiple'` (multiple choice): `options` and `answerIndices` (array of 0-based numbers, each within bounds).
@@ -14,7 +14,7 @@ Every question needs `id` (unique within the material — course-wide uniqueness
 
 Quote option strings with single quotes when they contain no escapes or single quotes.
 
-Write properties in this order: `id`, `type`, `question`, `options`, `answerIndex` / `answerIndices`, `answerPattern`, `modelAnswer`, `hint`, `explanation`.
+Write properties in this order: `id`, `type`, `question`, `options`, `answerIndex` / `answerIndices`, `answerPattern`, `modelAnswer`, `hint`, `explanation`, `difficulty`.
 
 ## Question kinds and rules
 
