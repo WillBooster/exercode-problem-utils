@@ -359,6 +359,22 @@ describe('validateCourseDirectory', () => {
     expect(result.errors).toEqual([expect.stringContaining("`modelAnswer` doesn't match `answerPattern`")]);
   });
 
+  test('accepts a question difficulty of easy, normal, or hard and rejects any other value', async () => {
+    const courseDir = await copyCourseFixture();
+    await appendFile(
+      join(courseDir, 'lecture_1', '10_intro.md'),
+      "\n```yaml question\nid: intro_difficulty_easy\ntype: select\nquestion: 易しい設問です。\noptions: ['a', 'b']\nanswerIndex: 0\ndifficulty: easy\n```\n"
+    );
+    const validResult = await validateCourse(courseDir);
+    expect(validResult.errors).toEqual([]);
+    await appendFile(
+      join(courseDir, 'lecture_1', '10_intro.md'),
+      "\n```yaml question\nid: intro_difficulty_unknown\ntype: select\nquestion: 難しさが不正な設問です。\noptions: ['a', 'b']\nanswerIndex: 0\ndifficulty: very_hard\n```\n"
+    );
+    const invalidResult = await validateCourse(courseDir);
+    expect(invalidResult.errors).toEqual([expect.stringContaining('difficulty')]);
+  });
+
   test('rejects an inverted submission period in material frontmatter', async () => {
     const courseDir = await copyCourseFixture();
     await replaceInMaterial(

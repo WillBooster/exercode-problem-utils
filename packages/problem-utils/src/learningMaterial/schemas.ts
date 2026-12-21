@@ -133,6 +133,7 @@ const questionBaseShape = {
   isSurvey: z.boolean().optional(),
   explanation: z.string().optional(),
   hint: z.string().optional(),
+  difficulty: z.enum(['easy', 'normal', 'hard']).optional(),
 } as const;
 
 const selectQuestionShape = {
