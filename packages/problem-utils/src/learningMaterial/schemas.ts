@@ -1,4 +1,3 @@
-import { isRecord } from '@willbooster/shared-lib';
 import { z } from 'zod';
 
 import { languageIdToDefinition } from '../types/language.js';
@@ -16,7 +15,41 @@ const availableLanguageIdSchema = z.enum(availableLanguageIds);
 
 const environmentVariableNameSchema = z.string().regex(/^\w+$/);
 
-const jsonSchemaSchema = z.record(z.string(), z.unknown());
+const jsonSchemaCountSchema = z.number().int().nonnegative();
+const jsonSchemaTypeSchema = z.enum(['object', 'array', 'string', 'number', 'integer', 'boolean', 'null']);
+// Listing the keywords rejects both misspelled ones and those a matcher would silently ignore.
+const supportedJsonSchemaSchema = z.strictObject({
+  type: z
+    .union([jsonSchemaTypeSchema, jsonSchemaTypeSchema.array().min(1)], {
+      error: `must be one of ${jsonSchemaTypeSchema.options.join(', ')}, or a non-empty array of them`,
+    })
+    .optional(),
+  enum: z.unknown().array().min(1).optional(),
+  const: z.unknown().optional(),
+  required: z.string().array().optional(),
+  get properties() {
+    return z.record(z.string(), supportedJsonSchemaSchema).optional();
+  },
+  additionalProperties: z.boolean().optional(),
+  get items() {
+    return supportedJsonSchemaSchema.optional();
+  },
+  pattern: z.string().refine(isUnicodeRegExp, { error: 'must be a valid regular expression' }).optional(),
+  minLength: jsonSchemaCountSchema.optional(),
+  maxLength: jsonSchemaCountSchema.optional(),
+  minimum: z.number().optional(),
+  maximum: z.number().optional(),
+  minItems: jsonSchemaCountSchema.optional(),
+  maxItems: jsonSchemaCountSchema.optional(),
+});
+// Header names are lower-cased before matching, so a capitalized name could never match.
+const headerNameSchema = z
+  .string()
+  .refine((name) => name === name.toLowerCase(), { error: 'header names must be lower case' });
+const supportedHeadersJsonSchemaSchema = supportedJsonSchemaSchema.extend({
+  required: headerNameSchema.array().optional(),
+  properties: z.record(headerNameSchema, supportedJsonSchemaSchema).optional(),
+});
 const httpStatusSchema = z.number().int().min(100).max(599);
 const pathTemplateSchema = z
   .string()
@@ -26,11 +59,6 @@ const pathTemplateSchema = z
     (path) => path.split('/').every((segment) => !/[{}]/.test(segment) || /^\{[^{}]+\}$/.test(segment)),
     'a {name} placeholder must be one whole path segment'
   );
-// Header names are lower-cased before matching, so a capitalized name could never match.
-const headersJsonSchemaSchema = jsonSchemaSchema.refine(
-  (schema) => declaresOnlyLowerCaseNames(schema),
-  'header names in properties and required must be lower case'
-);
 
 // Mirrors the judge server's `agentChallengeSchema`.
 export const agentChallengeSchema = z.strictObject({
@@ -39,9 +67,9 @@ export const agentChallengeSchema = z.strictObject({
     method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
     path: pathTemplateSchema,
     status: z.union([httpStatusSchema, z.array(httpStatusSchema).min(1)]).optional(),
-    query: jsonSchemaSchema.optional(),
-    headers: headersJsonSchemaSchema.optional(),
-    body: jsonSchemaSchema.optional(),
+    query: createRequestJsonSchemaSchema('query').optional(),
+    headers: createRequestJsonSchemaSchema('headers').optional(),
+    body: createRequestJsonSchemaSchema('body').optional(),
   }),
 });
 
@@ -229,17 +257,55 @@ export const contestFileSchema = z.strictObject({
   problems: z.array(contestProblemSchema).min(1),
 });
 
-/** Checks every `properties` key and `required` item at any depth, so composed schemas (allOf, $defs, if/then) count too. */
-function declaresOnlyLowerCaseNames(schema: unknown, visited = new WeakSet<object>()): boolean {
-  // A YAML alias can make the schema cyclic.
-  if (typeof schema !== 'object' || schema === null || visited.has(schema)) return true;
-  visited.add(schema);
-  if (Array.isArray(schema)) return schema.every((item) => declaresOnlyLowerCaseNames(item, visited));
-  if (!isRecord(schema)) return true;
-  const propertyNames = isRecord(schema.properties) ? Object.keys(schema.properties) : [];
-  const requiredNames: unknown[] = Array.isArray(schema.required) ? schema.required : [];
-  return (
-    [...propertyNames, ...requiredNames].every((name) => typeof name !== 'string' || name === name.toLowerCase()) &&
-    Object.values(schema).every((value) => declaresOnlyLowerCaseNames(value, visited))
-  );
+export interface RequestJsonSchemaIssue {
+  message: string;
+  path: (string | number)[];
+}
+
+type RequestPart = 'query' | 'headers' | 'body';
+
+function createRequestJsonSchemaSchema(part: RequestPart): z.ZodType<Record<string, unknown>> {
+  return z.record(z.string(), z.unknown()).superRefine((schema, context) => {
+    for (const { message, path } of findRequestJsonSchemaIssues(part, schema)) {
+      context.addIssue({ code: 'custom', message, path });
+    }
+  });
+}
+
+/**
+ * Checks the JSON Schema of `part` in `agentChallenge.expectedRequest`.
+ * Returns an empty array when the schema is valid; each `path` is relative to the schema.
+ */
+export function findRequestJsonSchemaIssues(part: RequestPart, schema: unknown): RequestJsonSchemaIssue[] {
+  if (isCyclic(schema)) return [{ message: 'must not refer to itself through a YAML alias', path: [] }];
+  const partSchema = part === 'headers' ? supportedHeadersJsonSchemaSchema : supportedJsonSchemaSchema;
+  const issues = partSchema.safeParse(schema).error?.issues ?? [];
+  return issues.flatMap((issue) => {
+    // The input comes from YAML, so no path segment is a symbol.
+    const path = issue.path as (string | number)[];
+    if (issue.code === 'unrecognized_keys') {
+      return issue.keys.map((key) => ({ message: 'is not a supported JSON Schema keyword', path: [...path, key] }));
+    }
+    if (issue.code === 'invalid_key') return issue.issues.map(({ message }) => ({ message, path }));
+    return [{ message: issue.message, path }];
+  });
+}
+
+function isCyclic(value: unknown): boolean {
+  try {
+    JSON.stringify(value);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+function isUnicodeRegExp(pattern: string): boolean {
+  try {
+    // JSON Schema validators compile patterns with this flag, which rejects needless escapes such as `\-`.
+    new RegExp(pattern, 'u');
+    return true;
+  } catch {
+    return false;
+  }
 }

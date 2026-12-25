@@ -11,6 +11,7 @@ export * from './helpers/runPythonInTemporaryUvProject.js';
 export { selectDebugInputFilePaths } from './helpers/selectDebugInputFilePaths.js';
 export * from './helpers/sourceCodeGrammars.js';
 export * from './helpers/startHttpServer.js';
+export { findRequestJsonSchemaIssues, type RequestJsonSchemaIssue } from './learningMaterial/schemas.js';
 export * from './learningMaterial/validateContest.js';
 export * from './learningMaterial/validateCourse.js';
 export * from './learningMaterial/validateMaterial.js';
