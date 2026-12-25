@@ -674,8 +674,12 @@ describe('validateProblemDirectory', () => {
   test.each([
     ['/a?x=1', '{}', 'path must not carry a query or fragment'],
     ['/a/x{id}', '{}', 'a {name} placeholder must be one whole path segment'],
-    ['/a', "{ properties: { 'Content-Type': {} } }", 'header names in properties and required must be lower case'],
-    ['/a', '{ required: [Accept] }', 'header names in properties and required must be lower case'],
+    [
+      '/a',
+      "{ properties: { 'Content-Type': {} } }",
+      'headers.properties.Content-Type: header names must be lower case',
+    ],
+    ['/a', '{ required: [accept, Accept] }', 'headers.required.1: header names must be lower case'],
     ['/a/{id}', '{ required: [content-type], properties: { content-type: {} } }', undefined],
   ])('validates the agent challenge path %s with headers %s', async (path, headers, expectedError) => {
     const problemDir = await copyProblemFixture();
@@ -722,6 +726,7 @@ describe('validateProblemDirectory', () => {
       additionalProperties: false
       properties:
         format: { type: string, pattern: '^a', minLength: 1, maxLength: 9 }
+        Count: { const: { a: [1, null] } }
         $ref: { type: [string, 'null'], enum: [x, null] }
         kind: { const: { allOf: 1 } }
         count: { type: integer, minimum: -1.5, maximum: 3 }

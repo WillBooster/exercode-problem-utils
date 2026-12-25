@@ -43,14 +43,6 @@ const supportedJsonSchemaSchema = z.strictObject({
   minItems: jsonSchemaCountSchema.optional(),
   maxItems: jsonSchemaCountSchema.optional(),
 });
-// `z.record` would copy the object, which hides that a cyclic alias points back to it.
-const jsonSchemaSchema = z
-  .custom<Record<string, unknown>>(isRecord, { error: 'must be a JSON Schema object', abort: true })
-  .superRefine((schema, context) => {
-    for (const { message, path } of findRequestJsonSchemaIssues(schema)) {
-      context.addIssue({ code: 'custom', message, path });
-    }
-  });
 const httpStatusSchema = z.number().int().min(100).max(599);
 const pathTemplateSchema = z
   .string()
@@ -60,11 +52,6 @@ const pathTemplateSchema = z
     (path) => path.split('/').every((segment) => !/[{}]/.test(segment) || /^\{[^{}]+\}$/.test(segment)),
     'a {name} placeholder must be one whole path segment'
   );
-// Header names are lower-cased before matching, so a capitalized name could never match.
-const headersJsonSchemaSchema = jsonSchemaSchema.refine(
-  declaresOnlyLowerCaseNames,
-  'header names in properties and required must be lower case'
-);
 
 // Mirrors the judge server's `agentChallengeSchema`.
 export const agentChallengeSchema = z.strictObject({
@@ -73,9 +60,9 @@ export const agentChallengeSchema = z.strictObject({
     method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
     path: pathTemplateSchema,
     status: z.union([httpStatusSchema, z.array(httpStatusSchema).min(1)]).optional(),
-    query: jsonSchemaSchema.optional(),
-    headers: headersJsonSchemaSchema.optional(),
-    body: jsonSchemaSchema.optional(),
+    query: createRequestJsonSchemaSchema('query').optional(),
+    headers: createRequestJsonSchemaSchema('headers').optional(),
+    body: createRequestJsonSchemaSchema('body').optional(),
   }),
 });
 
@@ -268,20 +255,47 @@ export interface RequestJsonSchemaIssue {
   path: (string | number)[];
 }
 
+type RequestPart = 'query' | 'headers' | 'body';
+
+function createRequestJsonSchemaSchema(part: RequestPart): z.ZodType<Record<string, unknown>> {
+  // `z.record` would copy the object, which hides that a cyclic alias points back to it.
+  return z
+    .custom<Record<string, unknown>>(isRecord, { error: 'must be a JSON Schema object', abort: true })
+    .superRefine((schema, context) => {
+      for (const { message, path } of findRequestJsonSchemaIssues(part, schema)) {
+        context.addIssue({ code: 'custom', message, path });
+      }
+    });
+}
+
 /**
- * Checks a JSON Schema in `query`, `headers` or `body` of `agentChallenge.expectedRequest`.
+ * Checks the JSON Schema of `part` in `agentChallenge.expectedRequest`.
  * Returns an empty array when the schema is valid; each `path` is relative to the schema.
  */
-export function findRequestJsonSchemaIssues(schema: unknown): RequestJsonSchemaIssue[] {
+export function findRequestJsonSchemaIssues(part: RequestPart, schema: unknown): RequestJsonSchemaIssue[] {
   const cyclicPath = findCyclicPath(schema);
   if (cyclicPath) return [{ message: 'must not refer to itself', path: cyclicPath }];
-  const issues = supportedJsonSchemaSchema.safeParse(schema).error?.issues ?? [];
-  return issues.flatMap((issue) => {
+  const result = supportedJsonSchemaSchema.safeParse(schema);
+  if (result.success) return part === 'headers' ? findUpperCaseHeaderIssues(result.data) : [];
+  return result.error.issues.flatMap((issue) => {
     // The input comes from YAML, so no path segment is a symbol.
     const path = issue.path as (string | number)[];
     if (issue.code !== 'unrecognized_keys') return [{ message: issue.message, path }];
     return issue.keys.map((key) => ({ message: 'is not a supported JSON Schema keyword', path: [...path, key] }));
   });
+}
+
+// Header names are lower-cased before matching, so a capitalized name could never match.
+function findUpperCaseHeaderIssues({
+  properties = {},
+  required = [],
+}: z.infer<typeof supportedJsonSchemaSchema>): RequestJsonSchemaIssue[] {
+  return [
+    ...Object.keys(properties).map((name) => ({ name, path: ['properties', name] })),
+    ...required.map((name, index) => ({ name, path: ['required', index] })),
+  ]
+    .filter(({ name }) => name !== name.toLowerCase())
+    .map(({ path }) => ({ message: 'header names must be lower case', path }));
 }
 
 /** Finds a YAML alias that points to one of its ancestors, on which a recursive check would never end. */
@@ -303,10 +317,4 @@ function isUnicodeRegExp(pattern: string): boolean {
   } catch {
     return false;
   }
-}
-
-function declaresOnlyLowerCaseNames(schema: Record<string, unknown>): boolean {
-  const propertyNames = isRecord(schema.properties) ? Object.keys(schema.properties) : [];
-  const requiredNames: unknown[] = Array.isArray(schema.required) ? schema.required : [];
-  return [...propertyNames, ...requiredNames].every((name) => typeof name !== 'string' || name === name.toLowerCase());
 }
