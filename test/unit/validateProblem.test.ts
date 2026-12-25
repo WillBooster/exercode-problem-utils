@@ -698,7 +698,7 @@ describe('validateProblemDirectory', () => {
   });
 
   test.each([
-    ['[]', 'body: must be a JSON Schema object'],
+    ['[]', 'body: Invalid input: expected record'],
     ['{ requierd: [a] }', 'body.requierd: is not a supported JSON Schema keyword'],
     ['{ properties: { a: { format: email } } }', 'body.properties.a.format: is not a supported JSON Schema keyword'],
     ['{ properties: { a: { type: strng } } }', 'body.properties.a.type: must be one of object, array,'],
@@ -707,7 +707,7 @@ describe('validateProblemDirectory', () => {
     ["{ properties: { a: { pattern: '(' } } }", 'body.properties.a.pattern: must be a valid regular expression'],
     ['{ minLength: -1 }', 'body.minLength: '],
     ['{ maxItems: -1 }', 'body.maxItems: '],
-    ['&loop { items: { properties: { a: *loop } } }', 'body.items.properties.a: must not refer to itself'],
+    ['&loop { items: { properties: { a: *loop } } }', 'body.items.properties.a.items: must not refer to itself'],
   ])('rejects the agent challenge body schema %s with its path', async (body, expectedError) => {
     const problemDir = await copyProblemFixture();
     await setAgentChallengeBody(problemDir, body);

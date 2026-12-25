@@ -1,4 +1,3 @@
-import { isRecord } from '@willbooster/shared-lib';
 import { z } from 'zod';
 
 import { languageIdToDefinition } from '../types/language.js';
@@ -258,14 +257,11 @@ export interface RequestJsonSchemaIssue {
 type RequestPart = 'query' | 'headers' | 'body';
 
 function createRequestJsonSchemaSchema(part: RequestPart): z.ZodType<Record<string, unknown>> {
-  // `z.record` would copy the object, which hides that a cyclic alias points back to it.
-  return z
-    .custom<Record<string, unknown>>(isRecord, { error: 'must be a JSON Schema object', abort: true })
-    .superRefine((schema, context) => {
-      for (const { message, path } of findRequestJsonSchemaIssues(part, schema)) {
-        context.addIssue({ code: 'custom', message, path });
-      }
-    });
+  return z.record(z.string(), z.unknown()).superRefine((schema, context) => {
+    for (const { message, path } of findRequestJsonSchemaIssues(part, schema)) {
+      context.addIssue({ code: 'custom', message, path });
+    }
+  });
 }
 
 /**
