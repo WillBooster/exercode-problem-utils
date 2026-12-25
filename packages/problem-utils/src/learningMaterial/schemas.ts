@@ -16,7 +16,41 @@ const availableLanguageIdSchema = z.enum(availableLanguageIds);
 
 const environmentVariableNameSchema = z.string().regex(/^\w+$/);
 
-const jsonSchemaSchema = z.record(z.string(), z.unknown());
+const jsonSchemaCountSchema = z.number().int().nonnegative();
+const jsonSchemaTypeSchema = z.enum(['object', 'array', 'string', 'number', 'integer', 'boolean', 'null']);
+// Listing the keywords rejects both misspelled ones and those a matcher would silently ignore.
+const supportedJsonSchemaSchema = z.strictObject({
+  type: z
+    .union([jsonSchemaTypeSchema, jsonSchemaTypeSchema.array().min(1)], {
+      error: `must be one of ${jsonSchemaTypeSchema.options.join(', ')}, or a non-empty array of them`,
+    })
+    .optional(),
+  enum: z.unknown().array().min(1).optional(),
+  const: z.unknown().optional(),
+  required: z.string().array().optional(),
+  get properties() {
+    return z.record(z.string(), supportedJsonSchemaSchema).optional();
+  },
+  additionalProperties: z.boolean().optional(),
+  get items() {
+    return supportedJsonSchemaSchema.optional();
+  },
+  pattern: z.string().refine(isUnicodeRegExp, { error: 'must be a valid regular expression' }).optional(),
+  minLength: jsonSchemaCountSchema.optional(),
+  maxLength: jsonSchemaCountSchema.optional(),
+  minimum: z.number().optional(),
+  maximum: z.number().optional(),
+  minItems: jsonSchemaCountSchema.optional(),
+  maxItems: jsonSchemaCountSchema.optional(),
+});
+// `z.record` would copy the object, which hides that a cyclic alias points back to it.
+const jsonSchemaSchema = z
+  .custom<Record<string, unknown>>(isRecord, { error: 'must be a JSON Schema object', abort: true })
+  .superRefine((schema, context) => {
+    for (const { message, path } of findRequestJsonSchemaIssues(schema)) {
+      context.addIssue({ code: 'custom', message, path });
+    }
+  });
 const httpStatusSchema = z.number().int().min(100).max(599);
 const pathTemplateSchema = z
   .string()
@@ -28,7 +62,7 @@ const pathTemplateSchema = z
   );
 // Header names are lower-cased before matching, so a capitalized name could never match.
 const headersJsonSchemaSchema = jsonSchemaSchema.refine(
-  (schema) => declaresOnlyLowerCaseNames(schema),
+  declaresOnlyLowerCaseNames,
   'header names in properties and required must be lower case'
 );
 
@@ -229,17 +263,46 @@ export const contestFileSchema = z.strictObject({
   problems: z.array(contestProblemSchema).min(1),
 });
 
-/** Checks every `properties` key and `required` item at any depth, so composed schemas (allOf, $defs, if/then) count too. */
-function declaresOnlyLowerCaseNames(schema: unknown, visited = new WeakSet<object>()): boolean {
-  // A YAML alias can make the schema cyclic.
-  if (typeof schema !== 'object' || schema === null || visited.has(schema)) return true;
-  visited.add(schema);
-  if (Array.isArray(schema)) return schema.every((item) => declaresOnlyLowerCaseNames(item, visited));
-  if (!isRecord(schema)) return true;
+export interface RequestJsonSchemaIssue {
+  message: string;
+  path: (string | number)[];
+}
+
+/**
+ * Checks a JSON Schema in `query`, `headers` or `body` of `agentChallenge.expectedRequest`.
+ * Returns an empty array when the schema is valid; each `path` is relative to the schema.
+ */
+export function findRequestJsonSchemaIssues(schema: unknown): RequestJsonSchemaIssue[] {
+  const cyclicPath = findCyclicPath(schema);
+  if (cyclicPath) return [{ message: 'must not refer to itself', path: cyclicPath }];
+  const issues = supportedJsonSchemaSchema.safeParse(schema).error?.issues ?? [];
+  // The input comes from YAML, so no path segment is a symbol.
+  return issues.map(({ message, path }) => ({ message, path: path as (string | number)[] }));
+}
+
+/** Finds a YAML alias that points to one of its ancestors, on which a recursive check would never end. */
+function findCyclicPath(value: unknown, ancestors: unknown[] = []): string[] | undefined {
+  if (typeof value !== 'object' || value === null) return;
+  if (ancestors.includes(value)) return [];
+  for (const [key, child] of Object.entries(value)) {
+    const path = findCyclicPath(child, [...ancestors, value]);
+    if (path) return [key, ...path];
+  }
+  return;
+}
+
+function isUnicodeRegExp(pattern: string): boolean {
+  try {
+    // JSON Schema validators compile patterns with this flag, which rejects needless escapes such as `\-`.
+    new RegExp(pattern, 'u');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function declaresOnlyLowerCaseNames(schema: Record<string, unknown>): boolean {
   const propertyNames = isRecord(schema.properties) ? Object.keys(schema.properties) : [];
   const requiredNames: unknown[] = Array.isArray(schema.required) ? schema.required : [];
-  return (
-    [...propertyNames, ...requiredNames].every((name) => typeof name !== 'string' || name === name.toLowerCase()) &&
-    Object.values(schema).every((value) => declaresOnlyLowerCaseNames(value, visited))
-  );
+  return [...propertyNames, ...requiredNames].every((name) => typeof name !== 'string' || name === name.toLowerCase());
 }

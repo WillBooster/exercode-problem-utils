@@ -675,7 +675,7 @@ describe('validateProblemDirectory', () => {
     ['/a?x=1', '{}', 'path must not carry a query or fragment'],
     ['/a/x{id}', '{}', 'a {name} placeholder must be one whole path segment'],
     ['/a', "{ properties: { 'Content-Type': {} } }", 'header names in properties and required must be lower case'],
-    ['/a', '{ allOf: [{ required: [Accept] }] }', 'header names in properties and required must be lower case'],
+    ['/a', '{ required: [Accept] }', 'header names in properties and required must be lower case'],
     ['/a/{id}', '{ required: [content-type], properties: { content-type: {} } }', undefined],
   ])('validates the agent challenge path %s with headers %s', async (path, headers, expectedError) => {
     const problemDir = await copyProblemFixture();
@@ -693,6 +693,45 @@ describe('validateProblemDirectory', () => {
     expect(result.errors).toEqual(expectedError ? [expect.stringContaining(expectedError)] : []);
   });
 
+  test.each([
+    ['[]', 'body: must be a JSON Schema object'],
+    ['{ requierd: [a] }', 'body: Unrecognized key: "requierd"'],
+    ['{ properties: { a: { format: email } } }', 'body.properties.a: Unrecognized key: "format"'],
+    ['{ properties: { a: { type: strng } } }', 'body.properties.a.type: must be one of object, array,'],
+    ['{ required: a }', 'body.required: '],
+    ['{ items: { required: [1] } }', 'body.items.required.0: '],
+    ["{ properties: { a: { pattern: '(' } } }", 'body.properties.a.pattern: must be a valid regular expression'],
+    ['{ minLength: -1 }', 'body.minLength: '],
+    ['{ maxItems: -1 }', 'body.maxItems: '],
+    ['&loop { items: { properties: { a: *loop } } }', 'body.items.properties.a: must not refer to itself'],
+  ])('rejects the agent challenge body schema %s with its path', async (body, expectedError) => {
+    const problemDir = await copyProblemFixture();
+    await setAgentChallengeBody(problemDir, body);
+    const result = await validateProblemDirectory(problemDir);
+    const schemaErrors = result.errors.filter((error) => error.includes('problem.md frontmatter'));
+    expect(schemaErrors).toEqual([expect.stringContaining(`agentChallenge.expectedRequest.${expectedError}`)]);
+  });
+
+  test('accepts every supported JSON Schema keyword and any property name in an agent challenge', async () => {
+    const problemDir = await copyProblemFixture();
+    await setAgentChallengeBody(
+      problemDir,
+      `
+      type: object
+      required: [format, tags]
+      additionalProperties: false
+      properties:
+        format: { type: string, pattern: '^a', minLength: 1, maxLength: 9 }
+        $ref: { type: [string, 'null'], enum: [x, null] }
+        kind: { const: { allOf: 1 } }
+        count: { type: integer, minimum: -1.5, maximum: 3 }
+        tags: &tags { type: array, items: { type: string }, minItems: 0, maxItems: 2 }
+        labels: *tags`
+    );
+    const result = await validateProblemDirectory(problemDir);
+    expect(result.errors.filter((error) => error.includes('problem.md frontmatter'))).toEqual([]);
+  });
+
   test('rejects an expected stdout the stdio judge could never accept', async () => {
     const problemDir = await copyProblemFixture();
     await writeFile(join(problemDir, 'test_cases', 'test_1.out'), 'x'.repeat(50_001));
@@ -706,6 +745,13 @@ describe('validateProblemDirectory', () => {
 
 async function copyProblemFixture(targetName = 'a_plus_b'): Promise<string> {
   return copyFixtureToTempDir(join('courses', 'example_course', 'problems', 'a_plus_b'), targetName);
+}
+
+async function setAgentChallengeBody(problemDir: string, bodyYaml: string): Promise<void> {
+  await setProblemFrontmatter(
+    problemDir,
+    `name: Post\nagentChallenge:\n  playgrounds: [bbs]\n  expectedRequest:\n    method: POST\n    path: /a\n    body: ${bodyYaml}`
+  );
 }
 
 /** Rewrites the fixture problem.md frontmatter while keeping the Markdown body intact. */
