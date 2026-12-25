@@ -707,7 +707,7 @@ describe('validateProblemDirectory', () => {
     ["{ properties: { a: { pattern: '(' } } }", 'body.properties.a.pattern: must be a valid regular expression'],
     ['{ minLength: -1 }', 'body.minLength: '],
     ['{ maxItems: -1 }', 'body.maxItems: '],
-    ['&loop { items: { properties: { a: *loop } } }', 'body.items.properties.a.items: must not refer to itself'],
+    ['&loop { items: { properties: { a: *loop } } }', 'body: must not refer to itself'],
   ])('rejects the agent challenge body schema %s with its path', async (body, expectedError) => {
     const problemDir = await copyProblemFixture();
     await setAgentChallengeBody(problemDir, body);

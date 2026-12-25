@@ -42,6 +42,14 @@ const supportedJsonSchemaSchema = z.strictObject({
   minItems: jsonSchemaCountSchema.optional(),
   maxItems: jsonSchemaCountSchema.optional(),
 });
+// Header names are lower-cased before matching, so a capitalized name could never match.
+const headerNameSchema = z
+  .string()
+  .refine((name) => name === name.toLowerCase(), { error: 'header names must be lower case' });
+const supportedHeadersJsonSchemaSchema = supportedJsonSchemaSchema.extend({
+  required: headerNameSchema.array().optional(),
+  properties: z.record(headerNameSchema, supportedJsonSchemaSchema).optional(),
+});
 const httpStatusSchema = z.number().int().min(100).max(599);
 const pathTemplateSchema = z
   .string()
@@ -269,40 +277,27 @@ function createRequestJsonSchemaSchema(part: RequestPart): z.ZodType<Record<stri
  * Returns an empty array when the schema is valid; each `path` is relative to the schema.
  */
 export function findRequestJsonSchemaIssues(part: RequestPart, schema: unknown): RequestJsonSchemaIssue[] {
-  const cyclicPath = findCyclicPath(schema);
-  if (cyclicPath) return [{ message: 'must not refer to itself', path: cyclicPath }];
-  const result = supportedJsonSchemaSchema.safeParse(schema);
-  if (result.success) return part === 'headers' ? findUpperCaseHeaderIssues(result.data) : [];
-  return result.error.issues.flatMap((issue) => {
+  if (isCyclic(schema)) return [{ message: 'must not refer to itself through a YAML alias', path: [] }];
+  const partSchema = part === 'headers' ? supportedHeadersJsonSchemaSchema : supportedJsonSchemaSchema;
+  const issues = partSchema.safeParse(schema).error?.issues ?? [];
+  return issues.flatMap((issue) => {
     // The input comes from YAML, so no path segment is a symbol.
     const path = issue.path as (string | number)[];
-    if (issue.code !== 'unrecognized_keys') return [{ message: issue.message, path }];
-    return issue.keys.map((key) => ({ message: 'is not a supported JSON Schema keyword', path: [...path, key] }));
+    if (issue.code === 'unrecognized_keys') {
+      return issue.keys.map((key) => ({ message: 'is not a supported JSON Schema keyword', path: [...path, key] }));
+    }
+    if (issue.code === 'invalid_key') return issue.issues.map(({ message }) => ({ message, path }));
+    return [{ message: issue.message, path }];
   });
 }
 
-// Header names are lower-cased before matching, so a capitalized name could never match.
-function findUpperCaseHeaderIssues({
-  properties = {},
-  required = [],
-}: z.infer<typeof supportedJsonSchemaSchema>): RequestJsonSchemaIssue[] {
-  return [
-    ...Object.keys(properties).map((name) => ({ name, path: ['properties', name] })),
-    ...required.map((name, index) => ({ name, path: ['required', index] })),
-  ]
-    .filter(({ name }) => name !== name.toLowerCase())
-    .map(({ path }) => ({ message: 'header names must be lower case', path }));
-}
-
-/** Finds a YAML alias that points to one of its ancestors, on which a recursive check would never end. */
-function findCyclicPath(value: unknown, ancestors: unknown[] = []): string[] | undefined {
-  if (typeof value !== 'object' || value === null) return;
-  if (ancestors.includes(value)) return [];
-  for (const [key, child] of Object.entries(value)) {
-    const path = findCyclicPath(child, [...ancestors, value]);
-    if (path) return [key, ...path];
+function isCyclic(value: unknown): boolean {
+  try {
+    JSON.stringify(value);
+    return false;
+  } catch {
+    return true;
   }
-  return;
 }
 
 function isUnicodeRegExp(pattern: string): boolean {
