@@ -695,8 +695,8 @@ describe('validateProblemDirectory', () => {
 
   test.each([
     ['[]', 'body: must be a JSON Schema object'],
-    ['{ requierd: [a] }', 'body: Unrecognized key: "requierd"'],
-    ['{ properties: { a: { format: email } } }', 'body.properties.a: Unrecognized key: "format"'],
+    ['{ requierd: [a] }', 'body.requierd: is not a supported JSON Schema keyword'],
+    ['{ properties: { a: { format: email } } }', 'body.properties.a.format: is not a supported JSON Schema keyword'],
     ['{ properties: { a: { type: strng } } }', 'body.properties.a.type: must be one of object, array,'],
     ['{ required: a }', 'body.required: '],
     ['{ items: { required: [1] } }', 'body.items.required.0: '],

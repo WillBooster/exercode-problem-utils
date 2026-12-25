@@ -276,8 +276,12 @@ export function findRequestJsonSchemaIssues(schema: unknown): RequestJsonSchemaI
   const cyclicPath = findCyclicPath(schema);
   if (cyclicPath) return [{ message: 'must not refer to itself', path: cyclicPath }];
   const issues = supportedJsonSchemaSchema.safeParse(schema).error?.issues ?? [];
-  // The input comes from YAML, so no path segment is a symbol.
-  return issues.map(({ message, path }) => ({ message, path: path as (string | number)[] }));
+  return issues.flatMap((issue) => {
+    // The input comes from YAML, so no path segment is a symbol.
+    const path = issue.path as (string | number)[];
+    if (issue.code !== 'unrecognized_keys') return [{ message: issue.message, path }];
+    return issue.keys.map((key) => ({ message: 'is not a supported JSON Schema keyword', path: [...path, key] }));
+  });
 }
 
 /** Finds a YAML alias that points to one of its ancestors, on which a recursive check would never end. */
