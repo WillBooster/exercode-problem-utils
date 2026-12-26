@@ -452,13 +452,14 @@ describe('validateCourseDirectory', () => {
   });
 
   test.each([
-    ['name: 導入', 'name: !important Demo'],
-    ["options: ['+', '-', '*']", 'options: [found, !found]'],
-  ])('rejects unresolved tags in %s', async (line, tagged) => {
+    ['name: 導入', 'name: !important Demo', 'Unresolved tag'],
+    ["options: ['+', '-', '*']", 'options: [found, !found]', 'Unresolved tag'],
+    ["options: ['+', '-', '*']", 'options: [found, !]', 'Quote a leading !'],
+  ])('rejects ambiguous tags in %s (%s)', async (line, tagged, message) => {
     const courseDir = await copyCourseFixture();
     await replaceInMaterial(courseDir, line, tagged);
     const result = await validateCourse(courseDir);
-    expect(result.errors).toEqual([expect.stringContaining('Unresolved tag')]);
+    expect(result.errors).toEqual([expect.stringContaining(message)]);
   });
 
   test('rejects invalid YAML in an embedded question block', async () => {
