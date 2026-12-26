@@ -1,6 +1,6 @@
-import { isMap, isScalar, parseDocument, visit } from '@willbooster/yaml';
+import { isMap, isScalar, isSeq, parseDocument, visit } from '@willbooster/yaml';
 
-import { problemFrontmatterSchema } from './schemas.js';
+import { problemFrontmatterSchema, questionInCodeBlockSchema } from './schemas.js';
 import { isTagDiagnostic, validateLearningMaterialDocument } from './yaml.js';
 
 const FRONTMATTER_REGEX = /^\uFEFF?(= yaml =|---)\r?\n([\s\S]*?)^(?:\1|\.\.\.)[ \t]*\r?(?:\n|(?!.))/m;
@@ -46,16 +46,19 @@ export function parseFrontmatter(
 // Markdown lists alone cannot distinguish front matter from a lesson's prose.
 const gradingFields = new Set([
   ...Object.keys(problemFrontmatterSchema.shape).filter((key) => key !== 'name' && key !== 'type'),
-  'answerIndex',
-  'answerIndices',
-  'answerPattern',
+  ...questionInCodeBlockSchema.options.flatMap((schema) =>
+    Object.keys(schema.shape).filter((key) => /answer/iu.test(key))
+  ),
 ]);
 
 function hasStructuredMetadata(document: ReturnType<typeof parseDocument>): boolean {
   let found = false;
   visit(document, {
-    Pair(_, { key }) {
-      if (isScalar(key) && typeof key.value === 'string' && gradingFields.has(key.value)) {
+    Pair(_, { key, value }) {
+      if (!isScalar(key) || typeof key.value !== 'string') return;
+      const questionRecord =
+        key.value === 'questions' && (isMap(value) || (isSeq(value) && value.items.some((item) => isMap(item))));
+      if (questionRecord || gradingFields.has(key.value)) {
         found = true;
         return visit.BREAK;
       }
