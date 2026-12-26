@@ -1,4 +1,4 @@
-import { parse as parseYaml } from '@willbooster/yaml';
+import { parseLearningMaterialYaml } from '../yaml.js';
 
 const FRONTMATTER_REGEX = /^\uFEFF?(= yaml =|---)\r?\n([\s\S]*?)^(?:\1|\.\.\.)[ \t]*\r?(?:\n|(?!.))/m;
 const FRONTMATTER_OPENER_REGEX = /^\uFEFF?(?:= yaml =|---)/;
@@ -19,5 +19,5 @@ export function parseFrontmatter(text: string): { attributes: unknown; body: str
     }
     return { attributes: {}, body: text };
   }
-  return { attributes: parseYaml(match[2] ?? '') ?? {}, body: text.slice(match[0].length) };
+  return { attributes: parseLearningMaterialYaml(match[2] ?? '') ?? {}, body: text.slice(match[0].length) };
 }

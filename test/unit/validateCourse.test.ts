@@ -451,6 +451,16 @@ describe('validateCourseDirectory', () => {
     expect(result.errors).toEqual([expect.stringContaining('course.yaml is a symbolic link')]);
   });
 
+  test.each([
+    ['name: 導入', 'name: !important Demo'],
+    ["options: ['+', '-', '*']", 'options: [found, !found]'],
+  ])('rejects unresolved tags in %s', async (line, tagged) => {
+    const courseDir = await copyCourseFixture();
+    await replaceInMaterial(courseDir, line, tagged);
+    const result = await validateCourse(courseDir);
+    expect(result.errors).toEqual([expect.stringContaining('Unresolved tag')]);
+  });
+
   test('rejects invalid YAML in an embedded question block', async () => {
     const courseDir = await copyCourseFixture();
     await replaceInMaterial(courseDir, 'answerIndex: 0', 'answerIndex: [0');

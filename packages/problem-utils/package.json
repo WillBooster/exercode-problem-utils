@@ -31,6 +31,11 @@
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
     },
+    "./yaml": {
+      "types": "./dist/yaml.d.ts",
+      "import": "./dist/yaml.js",
+      "require": "./dist/yaml.cjs"
+    },
     "./presets/*": {
       "types": "./dist/presets/*.d.ts",
       "import": "./dist/presets/*.js",
@@ -42,7 +47,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build": "build-ts lib --input src/index.ts src/presets/*.ts src/cli/*.ts",
+    "build": "build-ts lib --input src/index.ts src/yaml.ts src/presets/*.ts src/cli/*.ts",
     "cleanup": "bun wb lint --fix --format",
     "format": "bun wb lint --format",
     "lint": "bun wb lint",
