@@ -1,7 +1,7 @@
-import { isMap, parseDocument } from '@willbooster/yaml';
+import { isCollection, isMap, parseDocument } from '@willbooster/yaml';
 
 import { materialFrontmatterSchema, problemFrontmatterSchema } from './schemas.js';
-import { isTagDiagnostic, readLearningMaterialDocument } from './yaml.js';
+import { isTagDiagnostic, validateLearningMaterialDocument } from './yaml.js';
 
 const FRONTMATTER_REGEX = /^\uFEFF?(= yaml =|---)\r?\n([\s\S]*?)^(?:\1|\.\.\.)[ \t]*\r?(?:\n|(?!.))/m;
 const FRONTMATTER_OPENER_REGEX = /^\uFEFF?(?:= yaml =|---)/;
@@ -27,18 +27,24 @@ export function parseFrontmatter(
     return { attributes: {}, body: text };
   }
   const document = parseDocument(match[2] ?? '');
-  if (options.allowThematicBreaks && match[1] === '---' && isProse(document)) {
+  const ambiguous = options.allowThematicBreaks && match[1] === '---' && !hasStructuredMetadata(document);
+  if (ambiguous && (!isMap(document.contents) || !document.errors.every(isTagDiagnostic))) {
     return { attributes: {}, body: text };
   }
-  return { attributes: readLearningMaterialDocument(document) ?? {}, body: text.slice(match[0].length) };
+
+  validateLearningMaterialDocument(document);
+  try {
+    return { attributes: document.toJS() ?? {}, body: text.slice(match[0].length) };
+  } catch (error) {
+    // Markdown emphasis in a note may look like an unresolved alias.
+    if (ambiguous && error instanceof ReferenceError) return { attributes: {}, body: text };
+    throw error;
+  }
 }
 
-// A parser-recovered map may be prose. A field like questions or forbiddenTextsInCode
-// signals material metadata, but name alone also occurs in ordinary form examples.
-function isProse(document: ReturnType<typeof parseDocument>): boolean {
+function hasStructuredMetadata(document: ReturnType<typeof parseDocument>): boolean {
   const mapping = document.contents;
-  if (!isMap(mapping)) return true;
-  if (document.errors.every(isTagDiagnostic)) return false;
+  if (!isMap(mapping)) return false;
   const fields = [...Object.keys(materialFrontmatterSchema.shape), ...Object.keys(problemFrontmatterSchema.shape)];
-  return !fields.some((field) => field !== 'name' && mapping.has(field));
+  return fields.some((field) => isCollection(mapping.get(field, true)));
 }

@@ -88,7 +88,7 @@ test('PDF export preserves prose after leading Markdown thematic breaks', { time
     '---\n\n' + prose,
     '---\n\n' +
       prose +
-      '\n\nname: Ada Lovelace\n\nFilter: !archived excludes archived users.\n\nUse it sparingly.\n\n---\n\n# Main body',
+      '\n\nname: Ada Lovelace\n\ntype: user\n\nFilter: !archived excludes archived users.\n\nUse it sparingly.\n\n---\n\n# Main body',
   ]) {
     const pdf = await markdownToPdf(markdown, {
       assetDirectoryPath: process.cwd(),

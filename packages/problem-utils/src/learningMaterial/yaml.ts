@@ -6,10 +6,12 @@ export function isTagDiagnostic({ code }: YAMLError): boolean {
 
 /** Reject ambiguous tags before they can silently replace part or all of a learner-facing string. */
 export function parseLearningMaterialYaml(text: string): unknown {
-  return readLearningMaterialDocument(parseDocument(text));
+  const document = parseDocument(text);
+  validateLearningMaterialDocument(document);
+  return document.toJS();
 }
 
-export function readLearningMaterialDocument(document: ReturnType<typeof parseDocument>): unknown {
+export function validateLearningMaterialDocument(document: ReturnType<typeof parseDocument>): void {
   const tagProblem = [...document.errors, ...document.warnings].find(isTagDiagnostic);
   if (tagProblem) throw tagProblem;
   // YAML's non-specific ! tag resolves successfully, even for a standalone ! choice.
@@ -20,5 +22,4 @@ export function readLearningMaterialDocument(document: ReturnType<typeof parseDo
   });
   const problem = document.errors[0];
   if (problem) throw problem;
-  return document.toJS();
 }
