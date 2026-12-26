@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { parseFrontmatter, startHttpServer } from '@exercode/problem-utils';
+import { startHttpServer } from '@exercode/problem-utils';
 import { markdownToPdf } from '@exercode/problem-utils-browser/pdf';
 import { expect, test } from 'vitest';
 
@@ -118,8 +118,14 @@ test('asset requests cannot read a file outside the served directory', async () 
   }
 });
 
-test('PDF export treats a comment as empty explicit metadata but keeps a Markdown heading', () => {
-  const options = { allowThematicBreaks: true };
-  expect(parseFrontmatter('= yaml =\n# Draft\n= yaml =\n# Body', options)).toEqual({ attributes: {}, body: '# Body' });
-  expect(parseFrontmatter('---\n# Preface\n---\n# Body', options).attributes).toBeNull();
+test('PDF export omits explicit metadata but keeps Markdown headings', { timeout: 30_000 }, async () => {
+  const body = '# [Body](https://example.org/body)';
+  const options = { assetDirectoryPath: process.cwd() };
+  const explicit = await markdownToPdf('= yaml =\n# [Draft](https://example.org/draft)\n= yaml =\n' + body, options);
+  const markdown = await markdownToPdf('---\n# [Preface](https://example.org/preface)\n---\n' + body, options);
+
+  expect(explicit.toString('latin1')).toContain('https://example.org/body');
+  expect(explicit.toString('latin1')).not.toContain('https://example.org/draft');
+  expect(markdown.toString('latin1')).toContain('https://example.org/body');
+  expect(markdown.toString('latin1')).toContain('https://example.org/preface');
 });
