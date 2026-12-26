@@ -64,8 +64,8 @@
     "@willbooster/oxlint-config": "1.4.9",
     "@willbooster/wb": "24.6.0",
     "build-ts": "21.0.47",
-    "oxlint": "1.97.0",
-    "oxlint-tsgolint": "7.0.2009",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.1.2000",
     "undici-types": "8.14.1"
   },
   "prettier": "@willbooster/prettier-config",
