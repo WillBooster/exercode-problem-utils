@@ -1,5 +1,6 @@
-import { isMap, isSeq, parseDocument } from '@willbooster/yaml';
+import { isMap, isScalar, parseDocument, visit } from '@willbooster/yaml';
 
+import { problemFrontmatterSchema } from './schemas.js';
 import { isTagDiagnostic, validateLearningMaterialDocument } from './yaml.js';
 
 const FRONTMATTER_REGEX = /^\uFEFF?(= yaml =|---)\r?\n([\s\S]*?)^(?:\1|\.\.\.)[ \t]*\r?(?:\n|(?!.))/m;
@@ -41,18 +42,24 @@ export function parseFrontmatter(
   }
 }
 
+// Use grading fields even from partial question records. Generic form labels or
+// Markdown lists alone cannot distinguish front matter from a lesson's prose.
+const gradingFields = new Set([
+  ...Object.keys(problemFrontmatterSchema.shape).filter((key) => key !== 'name' && key !== 'type'),
+  'answerIndex',
+  'answerIndices',
+  'answerPattern',
+]);
+
 function hasStructuredMetadata(document: ReturnType<typeof parseDocument>): boolean {
-  const mapping = document.contents;
-  if (!isMap(mapping)) return false;
-  // A Markdown reference or list can parse as a YAML sequence. Grading rules and
-  // question records are evidence of actual metadata even if their values are malformed.
-  if (isMap(mapping.get('agentChallenge'))) return true;
-  if (
-    ['requiredRegExpsInCode', 'forbiddenRegExpsInCode', 'forbiddenTextsInCode'].some((key) => isSeq(mapping.get(key)))
-  )
-    return true;
-  return ['questions', 'problems', 'turtleGraphicsQuestions'].some((key) => {
-    const items = mapping.get(key);
-    return isSeq(items) && items.items.some((item) => isMap(item));
+  let found = false;
+  visit(document, {
+    Pair(_, { key }) {
+      if (isScalar(key) && typeof key.value === 'string' && gradingFields.has(key.value)) {
+        found = true;
+        return visit.BREAK;
+      }
+    },
   });
+  return found;
 }
