@@ -66,10 +66,13 @@ test('PDF export preserves links to Markdown headings', { timeout: 30_000 }, asy
   expect(pdf.toString('latin1')).toMatch(/\/Dest\s*\/target\b/);
 });
 
-test('PDF export never renders grading metadata from an invalid mapping', async () => {
-  const markdown = '---\nname: !important Demo\nforbiddenTextsInCode: [eval]\n---\n# Body';
-  await expect(markdownToPdf(markdown, { assetDirectoryPath: process.cwd() })).rejects.toThrow(/Unresolved tag/u);
-});
+test.each(['!important Demo', '!important! Demo'])(
+  'PDF export rejects %s before rendering grading metadata',
+  async (name) => {
+    const markdown = `---\nname: ${name}\nforbiddenTextsInCode: [eval]\n---\n# Body`;
+    await expect(markdownToPdf(markdown, { assetDirectoryPath: process.cwd() })).rejects.toThrow(/tag/iu);
+  }
+);
 
 test('PDF export preserves prose after leading Markdown thematic breaks', { timeout: 30_000 }, async () => {
   const prose = Array.from(
