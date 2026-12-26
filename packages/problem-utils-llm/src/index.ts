@@ -20,15 +20,11 @@ import { z } from 'zod';
 
 const PROMPT_FILENAME = 'prompt.txt';
 
-const providerByName: Record<string, typeof bedrock | typeof google | typeof openai | typeof xai> = {
-  // requires `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`
-  bedrock,
-  // requires `GOOGLE_GENERATIVE_AI_API_KEY`
-  google,
-  // requires `OPENAI_API_KEY`
-  openai,
-  // requires `XAI_API_KEY`
-  xai,
+const providerByName: Record<string, (model: string) => LanguageModel> = {
+  bedrock: (model) => bedrock(model),
+  google: (model) => google(model),
+  openai: (model) => openai(model),
+  xai: (model) => xai(model),
 } as const;
 
 const judgeParamsSchema = z.object({
