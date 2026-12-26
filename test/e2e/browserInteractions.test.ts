@@ -111,6 +111,11 @@ for (const method of ['GET', 'POST']) {
       await page.setContent(
         `<form action="${url}/submit" method="${method}"><input name="query" value="日本語 + space"><button>Send</button></form>`
       );
+      await page.$eval('button', (button) => {
+        button.style.pointerEvents = 'none';
+      });
+      expect(await submitFormAndCaptureRequest(page, 'button', 100)).toBeUndefined();
+      await page.$eval('button', (button) => button.style.removeProperty('pointer-events'));
       const [, captured] = await Promise.all([
         page.waitForNavigation({ waitUntil: 'load' }),
         submitFormAndCaptureRequest(page, 'button'),

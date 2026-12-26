@@ -153,34 +153,7 @@ async function checkCanceledSubmit(page: Page, buttonSelector: string): Promise<
   });
   try {
     await session.send('Runtime.addBinding', { name: bindingName });
-    await using observer = await button.evaluateHandle(
-      (button, { key, bindingName }) => {
-        const form = (button as HTMLButtonElement).form;
-        if (!form) return;
-        const earlyEvents = (globalThis as unknown as Record<string, WeakMap<EventTarget, Event> | undefined>)[key];
-        earlyEvents?.delete(form);
-        const submission: { event?: Event } = {};
-        const onSubmit = (event: Event): void => {
-          if (event.target === form) submission.event = event;
-        };
-        const read = (): boolean => (submission.event ?? earlyEvents?.get(form))?.defaultPrevented ?? false;
-        const beforeUnload = (): void => {
-          (globalThis as unknown as Record<string, (payload: string) => void>)[bindingName]!(read() ? 'true' : 'false');
-        };
-        globalThis.addEventListener('submit', onSubmit, true);
-        // Keep the verdict when an explicit redirect replaces the document before the result read.
-        globalThis.addEventListener('beforeunload', beforeUnload, true);
-        return {
-          read,
-          cleanup: () => {
-            globalThis.removeEventListener('submit', onSubmit, true);
-            globalThis.removeEventListener('beforeunload', beforeUnload, true);
-            earlyEvents?.delete(form);
-          },
-        };
-      },
-      { key: submitEventsKey, bindingName }
-    );
+    await using observer = await button.evaluateHandle(observeSubmit, { key: submitEventsKey, bindingName });
     try {
       if (!(await page.evaluate((state) => state !== undefined, observer))) return false;
       await button.click();
@@ -189,7 +162,8 @@ async function checkCanceledSubmit(page: Page, buttonSelector: string): Promise<
       if (error instanceof Error) {
         if (
           error.message === 'Node is either not clickable or not an Element' ||
-          error.message === 'Node is detached from document'
+          error.message === 'Node is detached from document' ||
+          isCoveredClick(error)
         )
           return false;
         if (
@@ -222,6 +196,35 @@ async function checkCanceledSubmit(page: Page, buttonSelector: string): Promise<
       // The target may have closed during navigation.
     });
   }
+}
+
+function observeSubmit(
+  button: Element,
+  { key, bindingName }: { key: string; bindingName: string }
+): { read: () => boolean; cleanup: () => void } | undefined {
+  const form = (button as HTMLButtonElement).form;
+  if (!form) return;
+  const earlyEvents = (globalThis as unknown as Record<string, WeakMap<EventTarget, Event> | undefined>)[key];
+  earlyEvents?.delete(form);
+  const submission: { event?: Event } = {};
+  const onSubmit = (event: Event): void => {
+    if (event.target === form) submission.event = event;
+  };
+  const read = (): boolean => (submission.event ?? earlyEvents?.get(form))?.defaultPrevented ?? false;
+  const beforeUnload = (): void => {
+    (globalThis as unknown as Record<string, (payload: string) => void>)[bindingName]!(read() ? 'true' : 'false');
+  };
+  globalThis.addEventListener('submit', onSubmit, true);
+  // Keep the verdict when an explicit redirect replaces the document before the result read.
+  globalThis.addEventListener('beforeunload', beforeUnload, true);
+  return {
+    read,
+    cleanup: () => {
+      globalThis.removeEventListener('submit', onSubmit, true);
+      globalThis.removeEventListener('beforeunload', beforeUnload, true);
+      earlyEvents?.delete(form);
+    },
+  };
 }
 
 export interface CapturedFormRequest {
@@ -261,9 +264,20 @@ export async function submitFormAndCaptureRequest(
   try {
     const [, result] = await Promise.all([page.click(buttonSelector), promise]);
     return result;
+  } catch (error) {
+    if (isCoveredClick(error)) return undefined;
+    throw error;
   } finally {
     clearTimeout(timer);
     page.off('request', captureRequest);
     await page.setRequestInterception(false);
   }
+}
+
+function isCoveredClick(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.message.startsWith('Node is covered by ') &&
+    error.message.endsWith(' at the click point')
+  );
 }
