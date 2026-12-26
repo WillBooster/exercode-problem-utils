@@ -1,15 +1,11 @@
 import { parse as parseYaml } from '@willbooster/yaml';
 
-// The judge front-matter parser (a port of jxson/front-matter) requires the document to start with
-// `---` or `= yaml =` immediately followed by the line end (LF or CRLF, no trailing whitespace) and
-// end the block with the same delimiter or a `...` line; the closer must be alone on its line
-// (`(?!.)` below), or the judge treats the whole document as body with empty attributes.
 const FRONTMATTER_REGEX = /^\uFEFF?(= yaml =|---)\r?\n([\s\S]*?)^(?:\1|\.\.\.)[ \t]*\r?(?:\n|(?!.))/m;
 const FRONTMATTER_OPENER_REGEX = /^\uFEFF?(?:= yaml =|---)/;
 
 /**
  * Splits a Markdown document into YAML frontmatter attributes and the remaining body.
- * Throws when the frontmatter block is present but contains invalid YAML.
+ * Returns empty attributes when there is no opener. Throws for malformed delimiters or invalid YAML.
  */
 export function parseFrontmatter(text: string): { attributes: unknown; body: string } {
   const match = FRONTMATTER_REGEX.exec(text);
