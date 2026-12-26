@@ -55,7 +55,7 @@
         "exercode-problem": "bin/exercode-problem.mjs",
       },
       "dependencies": {
-        "@willbooster/shared-lib": "12.2.1",
+        "@willbooster/shared-lib": "12.4.1",
         "@willbooster/yaml": "1.0.2",
         "zod": "4.6.7",
       },
@@ -78,8 +78,8 @@
       },
       "dependencies": {
         "@exercode/problem-utils": "workspace:*",
-        "@willbooster/shared-lib": "12.2.1",
-        "highlight.js": "11.12.0",
+        "@willbooster/shared-lib": "12.4.1",
+        "highlight.js": "11.13.0",
         "html-encoding-sniffer": "7.0.0",
         "marked": "18.4.2",
         "marked-cjk-friendly": "0.1.4",
@@ -110,7 +110,7 @@
         "@ai-sdk/openai-compatible": "3.0.109",
         "@ai-sdk/xai": "5.0.67",
         "@exercode/problem-utils": "workspace:*",
-        "@willbooster/shared-lib": "12.2.1",
+        "@willbooster/shared-lib": "12.4.1",
         "ai": "7.1.15",
         "zod": "4.6.7",
       },
@@ -556,7 +556,7 @@
 
     "@willbooster/prettier-config": ["@willbooster/prettier-config@10.4.0", "", { "peerDependencies": { "prettier": ">=3", "prettier-plugin-java": ">=2.6" } }, "sha512-oFnP2z/Huifbg8SuDzaNfrJGSWkixbldsidquHiZPAsSi4rIV3GG7JXBkqaoAixz3FvRPZ8JAdOJskeEBt+fqg=="],
 
-    "@willbooster/shared-lib": ["@willbooster/shared-lib@12.2.1", "", {}, "sha512-2yuy4tacUdOhvtvbZ3/mFvmw0NOVnlWcAdgy+K9wyUQUGwsnCPwUToz9MkcX90duu/z7UW+XTi7X6HuvjPVIBw=="],
+    "@willbooster/shared-lib": ["@willbooster/shared-lib@12.4.1", "", {}, "sha512-gFoH3Jw5RymRFuTnWeYcSZ/Jr7Q+NA7AOrRMflnDXX6z6VjaHcUUhP2zVLxkXBLyKj6BvTe+ndbwr8U4F1ggHA=="],
 
     "@willbooster/shared-lib-node": ["@willbooster/shared-lib-node@13.10.3", "", { "dependencies": { "@types/yargs": "17.0.35", "dotenv-expand": "13.0.0", "fast-glob": "3.3.3" } }, "sha512-GU8f5gSpPBJFyKfE++VET56aKSTCMXdq2VJXItqOaiTMtAa88O5NNJA+0ioNIhJgL6c/1fjhUQ312nPHrx+khQ=="],
 
@@ -772,7 +772,7 @@
 
     "has-flag": ["has-flag@3.0.0", "", {}, "sha512-sKJf1+ceQBr4SMkvQnBDNDtf4TXpVhVGateu0t918bl30FnbE2m4vNLX+VWe/dpjlb+HugGYzW7uQXH98HPEYw=="],
 
-    "highlight.js": ["highlight.js@11.12.0", "", {}, "sha512-nbfWpyRMcMrPMmDwJB+dhX/eiaPKtc2RB+0QZskqJ3WjRA/FDS0e9hZrx8EC/lbEv8gXy98FcDbNa/dspAaJMg=="],
+    "highlight.js": ["highlight.js@11.13.0", "", {}, "sha512-eyn4tCkC3kKevzvqd8cCxa2q32BRvWj9unB3+4X+2O1JYYuet+bOcKi5eSmnj/T4efffovvinVoYZa0qO/PgQw=="],
 
     "hook-std": ["hook-std@4.0.0", "", {}, "sha512-IHI4bEVOt3vRUDJ+bFA9VUJlo7SzvFARPNLw75pqSmAOP2HmTWfFJtPvLBrDrlgjEYXY9zs7SFdHPQaJShkSCQ=="],
 
