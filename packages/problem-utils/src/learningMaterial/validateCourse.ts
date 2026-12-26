@@ -2,7 +2,7 @@ import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
 import { getErrorMessage } from '@willbooster/shared-lib';
-import { parse as parseYaml } from 'yaml';
+import { parse as parseYaml } from '@willbooster/yaml';
 
 import {
   collectProblemDefinitions,

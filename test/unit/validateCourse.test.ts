@@ -237,6 +237,13 @@ describe('validateCourseDirectory', () => {
     expect(result.errors).toEqual([expect.stringContaining('course.yaml not found')]);
   });
 
+  test('reports an unescaped control character in the course description', async () => {
+    const courseDir = await copyCourseFixture();
+    await writeFile(join(courseDir, 'course.yaml'), 'name: Intro\ndescription: Part\u0001one\n');
+    const result = await validateCourse(courseDir);
+    expect(result.errors).toEqual([expect.stringContaining('course.yaml: invalid YAML: Control character')]);
+  });
+
   test('rejects an unknown key in course.yaml', async () => {
     const courseDir = await copyCourseFixture();
     await appendFile(join(courseDir, 'course.yaml'), 'unknownKey: true\n');

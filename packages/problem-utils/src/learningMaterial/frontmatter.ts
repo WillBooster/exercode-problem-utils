@@ -1,4 +1,4 @@
-import { parse as parseYaml } from 'yaml';
+import { parse as parseYaml } from '@willbooster/yaml';
 
 // The judge front-matter parser (a port of jxson/front-matter) requires the document to start with
 // `---` or `= yaml =` immediately followed by the line end (LF or CRLF, no trailing whitespace) and

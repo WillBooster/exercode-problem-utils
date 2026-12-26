@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, test } from 'vitest';
 
+import { readProblemMarkdownFrontMatter } from '../../packages/problem-utils/src/helpers/readProblemMarkdownFrontMatter.js';
 import { validateProblemDirectory } from '../../packages/problem-utils/src/learningMaterial/validateProblem.js';
 import { cleanupTempDirs, copyFixtureToTempDir, learningMaterialFixturesDir } from './learningMaterialTestHelpers.js';
 
@@ -70,6 +71,15 @@ describe('validateProblemDirectory', () => {
       expect.stringContaining('v1 problem file a_plus_b.problem.md'),
       expect.stringContaining('v1 problem file old.problem.md'),
     ]);
+  });
+
+  test('keeps date-like forbidden text as a string in validation and judging', async () => {
+    const problemDir = await copyProblemFixture();
+    await setProblemFrontmatter(problemDir, 'name: A + B\nforbiddenTextsInCode: [2026-01-01]');
+    const result = await validateProblemDirectory(problemDir);
+    expect(result.errors).toEqual([]);
+    const frontMatter = await readProblemMarkdownFrontMatter(problemDir);
+    expect(frontMatter.forbiddenTextsInCode).toEqual(['2026-01-01']);
   });
 
   test('rejects an unknown frontmatter key', async () => {
