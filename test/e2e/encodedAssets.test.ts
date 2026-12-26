@@ -79,7 +79,12 @@ test('PDF export preserves prose after leading Markdown thematic breaks', { time
     { length: 20 },
     (_, index) => `Preface paragraph ${index} should remain in this document.`
   ).join('\n\n');
-  for (const markdown of ['---\n\n' + prose, '---\n\n' + prose + '\n\nNote: bring a laptop.\n\n---\n\n# Main body']) {
+  for (const markdown of [
+    '---\n\n' + prose,
+    '---\n\n' +
+      prose +
+      '\n\nCSS tip: !important overrides normal declarations.\n\nUse it sparingly.\n\n---\n\n# Main body',
+  ]) {
     const pdf = await markdownToPdf(markdown, {
       assetDirectoryPath: process.cwd(),
       pdfOptions: { width: '400px', height: '200px', margin: { top: 0, right: 0, bottom: 0, left: 0 } },
