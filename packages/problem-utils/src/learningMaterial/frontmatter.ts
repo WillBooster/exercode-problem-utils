@@ -26,7 +26,7 @@ export function parseFrontmatter(
   try {
     const attributes = parseLearningMaterialYaml(match[2] ?? '');
     return {
-      attributes: options.allowThematicBreaks ? attributes : (attributes ?? {}),
+      attributes: options.allowThematicBreaks && match[1] === '---' ? attributes : (attributes ?? {}),
       body: text.slice(match[0].length),
     };
   } catch (error) {
