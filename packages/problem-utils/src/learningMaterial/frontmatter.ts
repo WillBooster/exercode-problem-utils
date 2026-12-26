@@ -1,4 +1,4 @@
-import { isMap, isScalar, isSeq, parseDocument, visit } from '@willbooster/yaml';
+import { isMap, isScalar, parseDocument, visit } from '@willbooster/yaml';
 
 import { problemFrontmatterSchema, questionInCodeBlockSchema } from './schemas.js';
 import { isTagDiagnostic, validateLearningMaterialDocument } from './yaml.js';
@@ -27,7 +27,7 @@ export function parseFrontmatter(
     return { attributes: {}, body: text };
   }
   const document = parseDocument(match[2] ?? '');
-  const ambiguous = options.allowThematicBreaks && match[1] === '---' && !hasStructuredMetadata(document);
+  const ambiguous = options.allowThematicBreaks && match[1] === '---' && !hasGradingFields(document);
   if (ambiguous && (!isMap(document.contents) || !document.errors.every(isTagDiagnostic))) {
     return { attributes: {}, body: text };
   }
@@ -51,14 +51,11 @@ const gradingFields = new Set([
   ),
 ]);
 
-function hasStructuredMetadata(document: ReturnType<typeof parseDocument>): boolean {
+function hasGradingFields(document: ReturnType<typeof parseDocument>): boolean {
   let found = false;
   visit(document, {
-    Pair(_, { key, value }) {
-      if (!isScalar(key) || typeof key.value !== 'string') return;
-      const questionRecord =
-        key.value === 'questions' && (isMap(value) || (isSeq(value) && value.items.some((item) => isMap(item))));
-      if (questionRecord || gradingFields.has(key.value)) {
+    Pair(_, { key }) {
+      if (isScalar(key) && typeof key.value === 'string' && gradingFields.has(key.value)) {
         found = true;
         return visit.BREAK;
       }
