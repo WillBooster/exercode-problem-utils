@@ -68,6 +68,7 @@ minimumReleaseAgeExcludes = [
   "@willbooster/wb",
   "@willbooster/wbfy",
   "@willbooster/web-tree-sitter",
+  "@willbooster/yaml",
   "agent-runtime-kit",
   "at-decorators",
   "better-auth-email-otp-reliable",

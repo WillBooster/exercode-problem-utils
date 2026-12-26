@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 
 import { getErrorMessage } from '@willbooster/shared-lib';
-import { parse as parseYaml } from 'yaml';
+import { parse as parseYaml } from '@willbooster/yaml';
 
 import { parseFrontmatter } from './frontmatter.js';
 import { collectProblemIdsFromDirectory, reportDanglingProblemReferences } from './fsHelpers.js';
