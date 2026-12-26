@@ -6,7 +6,9 @@ const FRONTMATTER_OPENER_REGEX = /^\uFEFF?(?:= yaml =|---)/;
 /**
  * Splits a Markdown document into YAML frontmatter attributes and the remaining body.
  * Returns empty attributes when there is no opener. Throws for malformed delimiters or invalid YAML.
- * For PDF export, allowThematicBreaks accepts a lone leading rule and preserves non-mapping prose.
+ * With allowThematicBreaks, only an unmatched --- opener returns the input as the body.
+ * A closed --- pair still yields the text after the block as the body and keeps the parsed attributes
+ * even when null. PDF export uses the original input for non-mapping attributes to preserve prose.
  */
 export function parseFrontmatter(
   text: string,
