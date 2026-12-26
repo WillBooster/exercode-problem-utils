@@ -88,10 +88,6 @@ export async function markdownToPdf(markdown: string, options: MarkdownPdfOption
 }
 
 function markdownBody(markdown: string): string {
-  try {
-    const parsed = parseFrontmatter(markdown);
-    return z.record(z.string(), z.unknown()).safeParse(parsed.attributes).success ? parsed.body : markdown;
-  } catch {
-    return markdown;
-  }
+  const parsed = parseFrontmatter(markdown, { allowThematicBreaks: true });
+  return z.record(z.string(), z.unknown()).safeParse(parsed.attributes).success ? parsed.body : markdown;
 }

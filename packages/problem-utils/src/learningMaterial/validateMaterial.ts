@@ -2,8 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 
 import { getErrorMessage } from '@willbooster/shared-lib';
-import { parse as parseYaml } from '@willbooster/yaml';
 
+import { parseLearningMaterialYaml } from '../yaml.js';
 import { parseFrontmatter } from './frontmatter.js';
 import { collectProblemIdsFromDirectory, reportDanglingProblemReferences } from './fsHelpers.js';
 import {
@@ -198,7 +198,7 @@ function parseQuestionCodeBlocks(body: string, errors: string[]): MaterialQuesti
     const yamlText = match.groups?.['yaml'] ?? '';
     let rawQuestion: unknown;
     try {
-      rawQuestion = parseYaml(yamlText);
+      rawQuestion = parseLearningMaterialYaml(yamlText);
     } catch (error) {
       errors.push(`question block ${blockIndex + 1}: invalid YAML: ${getErrorMessage(error)}`);
       continue;

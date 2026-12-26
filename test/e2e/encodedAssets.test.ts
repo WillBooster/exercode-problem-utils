@@ -66,6 +66,24 @@ test('PDF export preserves links to Markdown headings', { timeout: 30_000 }, asy
   expect(pdf.toString('latin1')).toMatch(/\/Dest\s*\/target\b/);
 });
 
+test.each(['!important Demo', '!important! Demo'])(
+  'PDF export rejects %s before rendering grading metadata',
+  async (name) => {
+    const markdown = `---\nname: ${name}\nforbiddenTextsInCode: [eval]\n---\n# Body`;
+    await expect(markdownToPdf(markdown, { assetDirectoryPath: process.cwd() })).rejects.toThrow(/tag/iu);
+  }
+);
+
+test('PDF export rejects an explicitly delimited quiz with a malformed option list', async () => {
+  const source = '= yaml =\nquestions:\n  - answerIndex: 0\n    options: [found, !found\n= yaml =\n# Quiz';
+  await expect(markdownToPdf(source, { assetDirectoryPath: process.cwd() })).rejects.toThrow(/tag/iu);
+});
+
+test('PDF export explains how to mark ambiguous prose as Markdown', async () => {
+  const source = '---\nquestions:\n- Who: *everyone*\n---\n# Lesson';
+  await expect(markdownToPdf(source, { assetDirectoryPath: process.cwd() })).rejects.toThrow('use ***');
+});
+
 test('PDF export preserves prose after leading Markdown thematic breaks', { timeout: 30_000 }, async () => {
   const prose = Array.from(
     { length: 20 },
@@ -98,4 +116,16 @@ test('asset requests cannot read a file outside the served directory', async () 
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('PDF export omits explicit metadata but keeps Markdown headings', { timeout: 30_000 }, async () => {
+  const body = '# [Body](https://example.org/body)';
+  const options = { assetDirectoryPath: process.cwd() };
+  const explicit = await markdownToPdf('= yaml =\n# [Draft](https://example.org/draft)\n= yaml =\n' + body, options);
+  const markdown = await markdownToPdf('---\n# [Preface](https://example.org/preface)\n---\n' + body, options);
+
+  expect(explicit.toString('latin1')).toContain('https://example.org/body');
+  expect(explicit.toString('latin1')).not.toContain('https://example.org/draft');
+  expect(markdown.toString('latin1')).toContain('https://example.org/body');
+  expect(markdown.toString('latin1')).toContain('https://example.org/preface');
 });

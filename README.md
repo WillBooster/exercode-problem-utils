@@ -218,6 +218,10 @@ PDF assets are served on IPv4 loopback, and encoded paths cannot escape the asse
 The PDF entry point removes YAML mapping frontmatter, renders Markdown with syntax highlighting and CJK-friendly emphasis, and resolves relative
 images against `assetDirectoryPath`, and waits for fonts and images before printing. Missing or invalid images leave
 browser placeholders without preventing the document from exporting.
+A closed leading `---` block must parse as YAML. Export stops on errors so malformed metadata cannot appear as lesson
+text. For a Markdown preface, use `***` for thematic rules to avoid ambiguity. A single leading `---` rule and
+successfully parsed non-mapping prose still render as Markdown.
+
 Pass `mermaidScriptPath` pointing to a Mermaid browser bundle to render diagrams,
 `css` to customize styling, and `pdfOptions` for native Puppeteer PDF settings.
 The defaults use screen media, A4 paper when no custom dimensions are supplied, printed backgrounds, and margins of

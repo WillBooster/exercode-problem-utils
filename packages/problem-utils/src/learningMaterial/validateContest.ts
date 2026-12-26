@@ -2,8 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 
 import { getErrorMessage } from '@willbooster/shared-lib';
-import { parse as parseYaml } from '@willbooster/yaml';
 
+import { parseLearningMaterialYaml } from '../yaml.js';
 import { collectProblemIdsFromDirectory, isFile, isRegularFile, reportDanglingProblemReferences } from './fsHelpers.js';
 import { CONTEST_MATERIAL_FILE_SUFFIX, contestFileSchema, LEARNING_MATERIAL_ID_REGEX } from './schemas.js';
 import { mergeSubmissionPeriods, type SubmissionPeriods, validateSubmissionPeriods } from './validateMaterial.js';
@@ -52,7 +52,7 @@ export async function validateContestFile(
 
   let rawContent: unknown;
   try {
-    rawContent = parseYaml(await readFile(contestFilePath, 'utf8'));
+    rawContent = parseLearningMaterialYaml(await readFile(contestFilePath, 'utf8'));
   } catch (error) {
     errors.push(`invalid YAML: ${getErrorMessage(error)}`);
     return result;

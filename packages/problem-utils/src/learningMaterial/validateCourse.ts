@@ -2,8 +2,8 @@ import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
 import { getErrorMessage } from '@willbooster/shared-lib';
-import { parse as parseYaml } from '@willbooster/yaml';
 
+import { parseLearningMaterialYaml } from '../yaml.js';
 import {
   collectProblemDefinitions,
   isDirectory,
@@ -169,7 +169,7 @@ async function parseCourseFile(
   const courseFilePath = join(courseDirectoryPath, courseFileName);
   let rawContent: unknown;
   try {
-    rawContent = parseYaml(await readFile(courseFilePath, 'utf8'));
+    rawContent = parseLearningMaterialYaml(await readFile(courseFilePath, 'utf8'));
   } catch (error) {
     errors.push(`${courseFileName}: invalid YAML: ${getErrorMessage(error)}`);
     return undefined;
