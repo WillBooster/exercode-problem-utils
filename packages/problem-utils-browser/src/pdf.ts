@@ -1,4 +1,4 @@
-import { InvalidYamlMappingError, parseFrontmatter, startLocalHttpServer } from '@exercode/problem-utils';
+import { InvalidYamlMappingTagError, parseFrontmatter, startLocalHttpServer } from '@exercode/problem-utils';
 import hljs from 'highlight.js';
 import { Marked } from 'marked';
 import { gfmHeadingId } from 'marked-gfm-heading-id';
@@ -92,8 +92,8 @@ function markdownBody(markdown: string): string {
     const parsed = parseFrontmatter(markdown);
     return z.record(z.string(), z.unknown()).safeParse(parsed.attributes).success ? parsed.body : markdown;
   } catch (error) {
-    // A YAML mapping can contain grading metadata. Only fall back to prose for thematic breaks.
-    if (error instanceof InvalidYamlMappingError) throw error;
+    // A syntax error can be prose between thematic breaks. A parsed mapping can contain grading rules.
+    if (error instanceof InvalidYamlMappingTagError) throw error;
     return markdown;
   }
 }
