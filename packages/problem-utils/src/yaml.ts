@@ -17,7 +17,7 @@ export function parseLearningMaterialYaml(text: string): unknown {
       if (node.tag === '!') throw new TagError('Quote a leading ! to keep it in the learning material.');
     },
   });
-  const problem = document.errors[0] ?? document.warnings[0];
+  const problem = document.errors[0];
   if (problem) throw problem;
   return document.toJS();
 }
