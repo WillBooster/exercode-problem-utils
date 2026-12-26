@@ -82,6 +82,18 @@ describe('validateProblemDirectory', () => {
     expect(frontMatter.forbiddenTextsInCode).toEqual(['2026-01-01']);
   });
 
+  test('resolves tags only when running a stored problem and still rejects malformed YAML', async () => {
+    const problemDir = await copyProblemFixture();
+    await setProblemFrontmatter(problemDir, 'name: !memo A + B\nforbiddenTextsInCode: [! blocked]');
+    const validation = await validateProblemDirectory(problemDir);
+    expect(validation.errors).toEqual([expect.stringContaining('!memo')]);
+    const runtime = await readProblemMarkdownFrontMatter(problemDir);
+    expect(runtime.forbiddenTextsInCode).toEqual(['blocked']);
+
+    await setProblemFrontmatter(problemDir, 'name: [');
+    await expect(readProblemMarkdownFrontMatter(problemDir)).rejects.toThrow();
+  });
+
   test('rejects an unknown frontmatter key', async () => {
     const problemDir = await copyProblemFixture();
     await setProblemFrontmatter(problemDir, 'name: A + B\nunknownKey: 1');

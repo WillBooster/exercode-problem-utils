@@ -1,4 +1,6 @@
-import { parseLearningMaterialYaml } from '../yaml.js';
+import { parse as parseYaml } from '@willbooster/yaml';
+
+import { parseLearningMaterialYaml } from './parseLearningMaterialYaml.js';
 
 const FRONTMATTER_REGEX = /^\uFEFF?(= yaml =|---)\r?\n([\s\S]*?)^(?:\1|\.\.\.)[ \t]*\r?(?:\n|(?!.))/m;
 const FRONTMATTER_OPENER_REGEX = /^\uFEFF?(?:= yaml =|---)/;
@@ -15,6 +17,19 @@ export function parseFrontmatter(
   text: string,
   options: { allowThematicBreaks?: boolean } = {}
 ): { attributes: unknown; body: string } {
+  return readFrontmatter(text, parseLearningMaterialYaml, options);
+}
+
+/** Read already stored problems with their original tag resolution. Use parseFrontmatter for new material. */
+export function parseStoredProblemFrontmatter(text: string): { attributes: unknown; body: string } {
+  return readFrontmatter(text, (source) => parseYaml(source, { logLevel: 'error' }), {});
+}
+
+function readFrontmatter(
+  text: string,
+  parse: (source: string) => unknown,
+  options: { allowThematicBreaks?: boolean }
+): { attributes: unknown; body: string } {
   const match = FRONTMATTER_REGEX.exec(text);
   if (!match || match.index !== 0) {
     // A document that starts with --- was clearly meant to carry frontmatter; failing here beats
@@ -27,7 +42,7 @@ export function parseFrontmatter(
     return { attributes: {}, body: text };
   }
   try {
-    const attributes = parseLearningMaterialYaml(match[2] ?? '');
+    const attributes = parse(match[2] ?? '');
     return {
       attributes: options.allowThematicBreaks && match[1] === '---' ? attributes : (attributes ?? {}),
       body: text.slice(match[0].length),

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { parseFrontmatter } from '../learningMaterial/frontmatter.js';
+import { parseStoredProblemFrontmatter } from '../learningMaterial/frontmatter.js';
 import type { ProblemMarkdownFrontMatter } from '../types/problem.js';
 import { problemMarkdownFrontMatterSchema } from '../types/problem.js';
 
@@ -36,7 +36,7 @@ export async function readProblemMarkdownFrontMatter(problemDir: string): Promis
 
     const markdown = await fs.promises.readFile(path.join(dirent.parentPath, dirent.name), 'utf8');
 
-    const { attributes } = parseFrontmatter(markdown);
+    const { attributes } = parseStoredProblemFrontmatter(markdown);
 
     return problemMarkdownFrontMatterSchema.parse(attributes);
   }
