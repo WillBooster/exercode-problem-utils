@@ -1,4 +1,4 @@
-import { InvalidYamlMappingTagError, parseFrontmatter, startLocalHttpServer } from '@exercode/problem-utils';
+import { parseFrontmatter, startLocalHttpServer } from '@exercode/problem-utils';
 import hljs from 'highlight.js';
 import { Marked } from 'marked';
 import { gfmHeadingId } from 'marked-gfm-heading-id';
@@ -88,12 +88,6 @@ export async function markdownToPdf(markdown: string, options: MarkdownPdfOption
 }
 
 function markdownBody(markdown: string): string {
-  try {
-    const parsed = parseFrontmatter(markdown);
-    return z.record(z.string(), z.unknown()).safeParse(parsed.attributes).success ? parsed.body : markdown;
-  } catch (error) {
-    // A syntax error can be prose between thematic breaks. A parsed mapping can contain grading rules.
-    if (error instanceof InvalidYamlMappingTagError) throw error;
-    return markdown;
-  }
+  const parsed = parseFrontmatter(markdown, { allowThematicBreaks: true });
+  return z.record(z.string(), z.unknown()).safeParse(parsed.attributes).success ? parsed.body : markdown;
 }
