@@ -1,4 +1,4 @@
-import { isMap, isScalar, parseDocument, visit } from '@willbooster/yaml';
+import { isMap, isSeq, parseDocument } from '@willbooster/yaml';
 
 import { problemFrontmatterSchema, questionInCodeBlockSchema } from './schemas.js';
 import { isTagDiagnostic, validateLearningMaterialDocument } from './yaml.js';
@@ -44,31 +44,22 @@ export function parseFrontmatter(
 
 // Use grading fields even from partial question records. Generic form labels or
 // Markdown lists alone cannot distinguish front matter from a lesson's prose.
-const gradingFields = new Set([
-  ...Object.keys(problemFrontmatterSchema.shape).filter((key) => key !== 'name' && key !== 'type'),
-  ...questionInCodeBlockSchema.options.flatMap((schema) =>
-    Object.keys(schema.shape).filter((key) => /answer|^isSurvey$/iu.test(key))
-  ),
-]);
+const problemFields = Object.keys(problemFrontmatterSchema.shape).filter((key) => key !== 'name' && key !== 'type');
+const questionFields = questionInCodeBlockSchema.options.flatMap((schema) =>
+  Object.keys(schema.shape).filter((key) => /answer|^isSurvey$/iu.test(key))
+);
 
 function hasGradingFields(document: ReturnType<typeof parseDocument>): boolean {
-  let found = false;
-  visit(document, {
-    Map(_, node) {
-      if (
-        node.has('id') &&
-        questionInCodeBlockSchema.options.some((schema) => schema.shape.type.value === node.get('type'))
-      ) {
-        found = true;
-        return visit.BREAK;
-      }
-    },
-    Pair(_, { key }) {
-      if (isScalar(key) && typeof key.value === 'string' && gradingFields.has(key.value)) {
-        found = true;
-        return visit.BREAK;
-      }
-    },
+  const root = document.contents;
+  if (!isMap(root)) return false;
+  if (problemFields.some((field) => root.has(field))) return true;
+  const questions = root.get('questions');
+  return (isSeq(questions) ? questions.items : [questions]).some((record) => {
+    if (!isMap(record)) return false;
+    if (questionFields.some((field) => record.has(field))) return true;
+    return (
+      record.has('id') &&
+      questionInCodeBlockSchema.options.some((schema) => schema.shape.type.value === record.get('type'))
+    );
   });
-  return found;
 }
