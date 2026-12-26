@@ -47,13 +47,22 @@ export function parseFrontmatter(
 const gradingFields = new Set([
   ...Object.keys(problemFrontmatterSchema.shape).filter((key) => key !== 'name' && key !== 'type'),
   ...questionInCodeBlockSchema.options.flatMap((schema) =>
-    Object.keys(schema.shape).filter((key) => /answer/iu.test(key))
+    Object.keys(schema.shape).filter((key) => /answer|^isSurvey$/iu.test(key))
   ),
 ]);
 
 function hasGradingFields(document: ReturnType<typeof parseDocument>): boolean {
   let found = false;
   visit(document, {
+    Map(_, node) {
+      if (
+        node.has('id') &&
+        questionInCodeBlockSchema.options.some((schema) => schema.shape.type.value === node.get('type'))
+      ) {
+        found = true;
+        return visit.BREAK;
+      }
+    },
     Pair(_, { key }) {
       if (isScalar(key) && typeof key.value === 'string' && gradingFields.has(key.value)) {
         found = true;
