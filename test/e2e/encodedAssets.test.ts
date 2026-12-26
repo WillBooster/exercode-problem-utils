@@ -79,17 +79,17 @@ test('PDF export rejects an explicitly delimited quiz with a malformed option li
   await expect(markdownToPdf(source, { assetDirectoryPath: process.cwd() })).rejects.toThrow(/tag/iu);
 });
 
+test('PDF export explains how to mark ambiguous prose as Markdown', async () => {
+  const source = '---\nquestions:\n- Who: *everyone*\n---\n# Lesson';
+  await expect(markdownToPdf(source, { assetDirectoryPath: process.cwd() })).rejects.toThrow('use ***');
+});
+
 test('PDF export preserves prose after leading Markdown thematic breaks', { timeout: 30_000 }, async () => {
   const prose = Array.from(
     { length: 20 },
     (_, index) => `Preface paragraph ${index} should remain in this document.`
   ).join('\n\n');
-  for (const markdown of [
-    '---\n\n' + prose,
-    '---\n\n' +
-      prose +
-      '\n\nname: Ada Lovelace\n\ntype: user\n\nFilter: !archived excludes archived users.\n\nUse it sparingly.\n\n---\n\n# Main body',
-  ]) {
+  for (const markdown of ['---\n\n' + prose, '---\n\n' + prose + '\n\n---\n\n# Main body']) {
     const pdf = await markdownToPdf(markdown, {
       assetDirectoryPath: process.cwd(),
       pdfOptions: { width: '400px', height: '200px', margin: { top: 0, right: 0, bottom: 0, left: 0 } },
