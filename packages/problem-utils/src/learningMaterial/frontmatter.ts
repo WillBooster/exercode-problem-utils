@@ -1,6 +1,5 @@
-import { isCollection, isMap, parseDocument } from '@willbooster/yaml';
+import { isMap, isSeq, parseDocument } from '@willbooster/yaml';
 
-import { materialFrontmatterSchema, problemFrontmatterSchema } from './schemas.js';
 import { isTagDiagnostic, validateLearningMaterialDocument } from './yaml.js';
 
 const FRONTMATTER_REGEX = /^\uFEFF?(= yaml =|---)\r?\n([\s\S]*?)^(?:\1|\.\.\.)[ \t]*\r?(?:\n|(?!.))/m;
@@ -45,6 +44,15 @@ export function parseFrontmatter(
 function hasStructuredMetadata(document: ReturnType<typeof parseDocument>): boolean {
   const mapping = document.contents;
   if (!isMap(mapping)) return false;
-  const fields = [...Object.keys(materialFrontmatterSchema.shape), ...Object.keys(problemFrontmatterSchema.shape)];
-  return fields.some((field) => isCollection(mapping.get(field, true)));
+  // A Markdown reference or list can parse as a YAML sequence. Grading rules and
+  // question records are evidence of actual metadata even if their values are malformed.
+  if (isMap(mapping.get('agentChallenge'))) return true;
+  if (
+    ['requiredRegExpsInCode', 'forbiddenRegExpsInCode', 'forbiddenTextsInCode'].some((key) => isSeq(mapping.get(key)))
+  )
+    return true;
+  return ['questions', 'problems', 'turtleGraphicsQuestions'].some((key) => {
+    const items = mapping.get(key);
+    return isSeq(items) && items.items.some((item) => isMap(item));
+  });
 }
