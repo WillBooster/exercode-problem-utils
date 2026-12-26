@@ -13,6 +13,7 @@ interface ReceivedRequest {
 }
 
 const requests: ReceivedRequest[] = [];
+let responseText = '富士山';
 const server = http.createServer((request, response) => {
   const chunks: Buffer[] = [];
   request.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -28,7 +29,7 @@ const server = http.createServer((request, response) => {
         id: 'chatcmpl-test',
         created: 0,
         model: 'test',
-        choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: '富士山' } }],
+        choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: responseText } }],
         usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
       })
     );
@@ -64,6 +65,17 @@ test(
     });
   }
 );
+
+test('summary judge rejects a response that omits the required text', { timeout: 30_000 }, async () => {
+  responseText = '無関係な回答';
+  try {
+    const stdout = await runJudge('example/prompt_summary', {});
+    expect(parseDecisionCodes(stdout)).toEqual([DecisionCode.WRONG_ANSWER]);
+    expect(requests).toHaveLength(1);
+  } finally {
+    responseText = '富士山';
+  }
+});
 
 test(
   'llmJudgePreset sends the model option instead of the model parameter or an extra body model',
