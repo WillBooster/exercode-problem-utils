@@ -1,4 +1,4 @@
-import { isMap, isSeq, parseDocument } from '@willbooster/yaml';
+import { isMap, isScalar, isSeq, parseDocument } from '@willbooster/yaml';
 
 import { problemFrontmatterSchema, questionInCodeBlockSchema } from './schemas.js';
 import { isTagDiagnostic, validateLearningMaterialDocument } from './yaml.js';
@@ -44,7 +44,9 @@ export function parseFrontmatter(
 
 // Use grading fields even from partial question records. Generic form labels or
 // Markdown lists alone cannot distinguish front matter from a lesson's prose.
-const problemFields = Object.keys(problemFrontmatterSchema.shape).filter((key) => key !== 'name' && key !== 'type');
+const problemFields = new Set(
+  Object.keys(problemFrontmatterSchema.shape).filter((key) => key !== 'name' && key !== 'type')
+);
 const questionFields = questionInCodeBlockSchema.options.flatMap((schema) =>
   Object.keys(schema.shape).filter((key) => /answer|^isSurvey$/iu.test(key))
 );
@@ -52,14 +54,19 @@ const questionFields = questionInCodeBlockSchema.options.flatMap((schema) =>
 function hasGradingFields(document: ReturnType<typeof parseDocument>): boolean {
   const root = document.contents;
   if (!isMap(root)) return false;
-  if (problemFields.some((field) => root.has(field))) return true;
-  const questions = root.get('questions');
-  return (isSeq(questions) ? questions.items : [questions]).some((record) => {
-    if (!isMap(record)) return false;
-    if (questionFields.some((field) => record.has(field))) return true;
-    return (
-      record.has('id') &&
-      questionInCodeBlockSchema.options.some((schema) => schema.shape.type.value === record.get('type'))
-    );
+  // A partially parsed document can contain repeated keys. Inspect each occurrence.
+  return root.items.some(({ key, value }) => {
+    if (!isScalar(key) || typeof key.value !== 'string') return false;
+    if (key.value !== 'questions') return problemFields.has(key.value);
+    return isSeq(value) ? value.items.some(isQuestion) : isQuestion(value);
   });
+}
+
+function isQuestion(record: unknown): boolean {
+  if (!isMap(record)) return false;
+  if (questionFields.some((field) => record.has(field))) return true;
+  return (
+    record.has('id') &&
+    questionInCodeBlockSchema.options.some((schema) => schema.shape.type.value === record.get('type'))
+  );
 }
