@@ -24,8 +24,8 @@ const decisionCodeNames = new Map<number, string>(Object.entries(DecisionCode).m
 interface CheckOptions {
   rootDir: string;
   concurrency: number;
-  only: string[];
-  skip: string[];
+  only?: string[];
+  skip?: string[];
 }
 
 interface CheckRun {
@@ -41,8 +41,7 @@ interface CheckRun {
  * `model_answers.fails/*` must fail at least one test case. Agent challenges have no harness, so
  * they are not judged but fail when their `agentChallenge` is invalid or their explanation is missing.
  */
-export async function checkAllProblems(args: readonly string[]): Promise<number> {
-  const options = parseCheckArgs(args);
+export async function checkAllProblems(options: CheckOptions): Promise<number> {
   const rootDir = path.resolve(options.rootDir);
   // Normalize to forward slashes so --only / --skip substrings like courses/foo match on Windows.
   const toRelative = (dir: string): string => (path.relative(rootDir, dir) || '.').replaceAll(path.sep, '/');
@@ -50,8 +49,8 @@ export async function checkAllProblems(args: readonly string[]): Promise<number>
   const allProblemDirs = await findProblemDirs(rootDir);
   const problemDirs = allProblemDirs.filter((problemDir) => {
     const relativeDir = toRelative(problemDir);
-    if (options.only.length > 0 && !options.only.some((substring) => relativeDir.includes(substring))) return false;
-    return !options.skip.some((substring) => relativeDir.includes(substring));
+    if (options.only && !options.only.some((substring) => relativeDir.includes(substring))) return false;
+    return !options.skip?.some((substring) => relativeDir.includes(substring));
   });
   if (problemDirs.length === 0) {
     console.error(
@@ -240,44 +239,6 @@ function summarizeHarnessFailure(run: CheckRun, result: HarnessProcessResult): s
   return testCaseResults.every((result) => result.decisionCode === DecisionCode.ACCEPTED)
     ? 'expected at least one failing test case, but all test cases were accepted'
     : undefined;
-}
-
-function parseCheckArgs(args: readonly string[]): CheckOptions {
-  const options: CheckOptions = {
-    rootDir: '.',
-    // Serial by default: judging decides TIME_LIMIT_EXCEEDED from wall-clock time, so parallel
-    // runs on a small CI runner could fail timing-sensitive problems non-deterministically.
-    concurrency: 1,
-    only: [],
-    skip: [],
-  };
-  let hasRootDir = false;
-  for (let index = 0; index < args.length; index++) {
-    const arg = args[index];
-    if (arg === undefined) break;
-    if (arg === '--concurrency' || arg === '--only' || arg === '--skip') {
-      const value = args[++index];
-      if (value === undefined) throw new Error(`${arg} requires a value`);
-      if (arg === '--concurrency') {
-        options.concurrency = Number(value);
-        if (!Number.isInteger(options.concurrency) || options.concurrency <= 0) {
-          throw new Error(`--concurrency requires a positive integer, but got ${value}`);
-        }
-      } else if (arg === '--only') {
-        options.only.push(value);
-      } else {
-        options.skip.push(value);
-      }
-    } else if (arg.startsWith('--')) {
-      throw new Error(`Unknown option: ${arg}`);
-    } else if (hasRootDir) {
-      throw new Error(`Only one root directory can be specified, but got both ${options.rootDir} and ${arg}`);
-    } else {
-      options.rootDir = arg;
-      hasRootDir = true;
-    }
-  }
-  return options;
 }
 
 /** Find directories containing `problem.md` or `<id>.problem.md`, without descending into found problems. */

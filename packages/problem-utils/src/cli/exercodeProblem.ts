@@ -1,55 +1,123 @@
+import { type Args, defineCommand, type Positionals, runCli } from '@willbooster/args';
+
 import { checkAllProblems } from './checkAllProblems.js';
 import { runSingleHarness } from './runSingleHarness.js';
-import { VALIDATE_SUBCOMMANDS, validateLearningMaterial, type ValidateSubcommand } from './validateLearningMaterial.js';
+import { validateContest, validateCourse, validateProblems } from './validateLearningMaterial.js';
 
-const usage = `Usage: exercode-problem [rootDir] [--only <substring>]... [--skip <substring>]... [--concurrency <n>]
-       exercode-problem judge <answerDir> [paramsJson]
-       exercode-problem debug <answerDir> [paramsJson]
-       exercode-problem validate-problem <problemDir>...
-       exercode-problem validate-course <courseDir> [--problems-dir <dir>]
-       exercode-problem validate-contest <contestYamlPath> [--problems-dir <dir>]
+const harnessPositionals = {
+  answerDir: { type: 'string', required: true, description: 'Answer directory, relative to the problem directory' },
+  paramsJson: { type: 'string', description: 'JSON object of parameters, e.g. \'{ "stdin": "1 2" }\'' },
+  harnessArgs: { type: 'string', variadic: true, description: 'Further arguments, which only a custom harness reads' },
+} as const satisfies Positionals;
 
-Without a subcommand, judge all model answers of all problems under rootDir
-(default: the current directory). Use \`judge\` or \`debug\` in a problem
-directory to run one answer directory, e.g.:
-  exercode-problem debug model_answers/python '{ "stdin": "1 2" }'
-The \`validate-*\` subcommands check problem directories, a course directory
-(course.yaml and lecture materials), or a contest (*.contest.yaml) file
-without running any program.`;
+const judgeAll = defineCommand({
+  name: 'judge-all',
+  description: 'Judge all model answers of all problems under a root directory',
+  options: {
+    only: {
+      type: 'string',
+      multiple: true,
+      placeholder: 'substring',
+      description: 'Judge only the problems whose path contains one of the substrings',
+    },
+    skip: {
+      type: 'string',
+      multiple: true,
+      placeholder: 'substring',
+      description: 'Leave out the problems whose path contains one of the substrings',
+    },
+    concurrency: {
+      type: 'string',
+      placeholder: 'n',
+      // Serial by default: judging decides TIME_LIMIT_EXCEEDED from wall-clock time, so parallel
+      // runs on a small CI runner could fail timing-sensitive problems non-deterministically.
+      default: 1,
+      parse: parsePositiveInteger,
+      description: 'Number of answers to judge at the same time',
+    },
+  },
+  positionals: { rootDir: { type: 'string', default: '.', description: 'Root directory' } },
+  run: (args) => setExitCode(checkAllProblems(args)),
+});
 
-// oxlint-disable-next-line unicorn/prefer-top-level-await -- the CJS build output does not support top-level await
-void main();
+const judge = defineCommand({
+  name: 'judge',
+  description: 'Judge one answer directory of the problem in the current directory',
+  optionsFirst: true,
+  positionals: harnessPositionals,
+  run: (args) => runHarness('judge', args),
+});
 
-async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  if (args[0] === '--help' || args[0] === '-h') {
-    // console.log would be stripped from the built CLI, so print the usage with console.info.
-    console.info(usage);
-    return;
-  }
-  try {
-    if (args[0] === 'judge' || args[0] === 'debug') {
-      if (args.length < 2) {
-        console.error(usage);
-        process.exitCode = 1;
-        return;
-      }
-      // Harness scripts and presets read the answer directory and params from fixed positions in
-      // `process.argv`, so drop the subcommand to restore those positions.
-      process.argv.splice(2, 1);
-      process.exitCode = await runSingleHarness(args[0]);
-    } else if (isValidateSubcommand(args[0])) {
-      process.exitCode = await validateLearningMaterial(args[0], args.slice(1));
-    } else {
-      process.exitCode = await checkAllProblems(args);
-    }
-  } catch (error) {
-    // Print the whole error: harness failures need their stack and `cause`, not just the message.
-    console.error(error);
-    process.exitCode = 1;
-  }
+const debug = defineCommand({
+  name: 'debug',
+  description: 'Debug one answer directory of the problem in the current directory',
+  optionsFirst: true,
+  positionals: harnessPositionals,
+  run: (args) => runHarness('debug', args),
+});
+
+const problemsDir = {
+  type: 'string',
+  placeholder: 'dir',
+  description: 'Directory of the referenced problems',
+} as const;
+
+const validateProblem = defineCommand({
+  name: 'validate-problem',
+  description: 'Validate problem directories without running any program',
+  positionals: {
+    problemDirs: { type: 'string', required: true, variadic: true, description: 'Problem directories' },
+  },
+  run: (args) => setExitCode(validateProblems(args.problemDirs)),
+});
+
+const validateCourseCommand = defineCommand({
+  name: 'validate-course',
+  description: 'Validate a course directory (course.yaml and lecture materials)',
+  options: { problemsDir },
+  positionals: { courseDir: { type: 'string', required: true, description: 'Course directory' } },
+  run: (args) => setExitCode(validateCourse(args.courseDir, args.problemsDir)),
+});
+
+const validateContestCommand = defineCommand({
+  name: 'validate-contest',
+  description: 'Validate a contest (*.contest.yaml) file',
+  options: { problemsDir },
+  positionals: { contestYamlPath: { type: 'string', required: true, description: 'Contest file' } },
+  run: (args) => setExitCode(validateContest(args.contestYamlPath, args.problemsDir)),
+});
+
+try {
+  await runCli({
+    name: 'exercode-problem',
+    commands: [judgeAll, judge, debug, validateProblem, validateCourseCommand, validateContestCommand],
+    defaultCommand: 'judge-all',
+    epilogue: `Examples:
+  exercode-problem courses --only a_plus --skip gui_
+  exercode-problem judge model_answers/python
+  exercode-problem debug model_answers/python '{ "stdin": "1 2" }'`,
+  });
+} catch (error) {
+  // Print the whole error: harness failures need their stack and `cause`, not just the message.
+  console.error(error);
+  process.exitCode = 1;
 }
 
-function isValidateSubcommand(arg: string | undefined): arg is ValidateSubcommand {
-  return (VALIDATE_SUBCOMMANDS as readonly string[]).includes(arg ?? '');
+async function runHarness(
+  kind: 'judge' | 'debug',
+  { answerDir, paramsJson, harnessArgs }: Args<Record<never, never>, typeof harnessPositionals>
+): Promise<void> {
+  // Harness scripts and presets read the answer directory and params from fixed positions in `process.argv`.
+  process.argv.splice(2, Infinity, answerDir, ...(paramsJson === undefined ? [] : [paramsJson]), ...harnessArgs);
+  await setExitCode(runSingleHarness(kind));
+}
+
+async function setExitCode(exitCode: Promise<number>): Promise<void> {
+  process.exitCode = await exitCode;
+}
+
+function parsePositiveInteger(value: string): number {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) throw new Error('Expected a positive integer.');
+  return parsed;
 }
