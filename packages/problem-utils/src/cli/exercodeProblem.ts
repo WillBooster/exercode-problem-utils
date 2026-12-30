@@ -1,19 +1,14 @@
-import { defineCommand, runCli } from '@willbooster/args';
+import { type Args, defineCommand, type Positionals, runCli } from '@willbooster/args';
 
 import { checkAllProblems } from './checkAllProblems.js';
 import { runSingleHarness } from './runSingleHarness.js';
 import { validateContest, validateCourse, validateProblems } from './validateLearningMaterial.js';
 
-const answerDir = {
-  type: 'string',
-  required: true,
-  description: 'Answer directory, relative to the problem directory',
-} as const;
-const harnessArgs = {
-  type: 'string',
-  variadic: true,
-  description: 'JSON object of parameters, e.g. \'{ "stdin": "1 2" }\'',
-} as const;
+const harnessPositionals = {
+  answerDir: { type: 'string', required: true, description: 'Answer directory, relative to the problem directory' },
+  paramsJson: { type: 'string', description: 'JSON object of parameters, e.g. \'{ "stdin": "1 2" }\'' },
+  harnessArgs: { type: 'string', variadic: true, description: 'Further arguments, which only a custom harness reads' },
+} as const satisfies Positionals;
 
 const judgeAll = defineCommand({
   name: 'judge-all',
@@ -49,7 +44,7 @@ const judge = defineCommand({
   name: 'judge',
   description: 'Judge one answer directory of the problem in the current directory',
   optionsFirst: true,
-  positionals: { answerDir, paramsJson: harnessArgs },
+  positionals: harnessPositionals,
   run: (args) => runHarness('judge', args),
 });
 
@@ -57,7 +52,7 @@ const debug = defineCommand({
   name: 'debug',
   description: 'Debug one answer directory of the problem in the current directory',
   optionsFirst: true,
-  positionals: { answerDir, paramsJson: harnessArgs },
+  positionals: harnessPositionals,
   run: (args) => runHarness('debug', args),
 });
 
@@ -110,10 +105,10 @@ try {
 
 async function runHarness(
   kind: 'judge' | 'debug',
-  args: { answerDir: string; paramsJson: readonly string[] }
+  { answerDir, paramsJson, harnessArgs }: Args<Record<never, never>, typeof harnessPositionals>
 ): Promise<void> {
   // Harness scripts and presets read the answer directory and params from fixed positions in `process.argv`.
-  process.argv.splice(2, Infinity, args.answerDir, ...args.paramsJson);
+  process.argv.splice(2, Infinity, answerDir, ...(paramsJson === undefined ? [] : [paramsJson]), ...harnessArgs);
   await setExitCode(runSingleHarness(kind));
 }
 
