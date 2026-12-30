@@ -58,6 +58,7 @@
     "verify-full": "bun wb verify --full"
   },
   "dependencies": {
+    "@willbooster/args": "1.1.2",
     "@willbooster/shared-lib": "12.4.1",
     "@willbooster/yaml": "1.0.2",
     "zod": "4.6.7"
