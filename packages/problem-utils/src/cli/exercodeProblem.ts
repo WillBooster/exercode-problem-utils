@@ -92,25 +92,20 @@ const validateContestCommand = defineCommand({
   run: (args) => setExitCode(validateContest(args.contestYamlPath, args.problemsDir)),
 });
 
-// oxlint-disable-next-line unicorn/prefer-top-level-await -- the CJS build output does not support top-level await
-void main();
-
-async function main(): Promise<void> {
-  try {
-    await runCli({
-      name: 'exercode-problem',
-      commands: [judgeAll, judge, debug, validateProblem, validateCourseCommand, validateContestCommand],
-      defaultCommand: 'judge-all',
-      epilogue: `Examples:
+try {
+  await runCli({
+    name: 'exercode-problem',
+    commands: [judgeAll, judge, debug, validateProblem, validateCourseCommand, validateContestCommand],
+    defaultCommand: 'judge-all',
+    epilogue: `Examples:
   exercode-problem courses --only a_plus --skip gui_
   exercode-problem judge model_answers/python
   exercode-problem debug model_answers/python '{ "stdin": "1 2" }'`,
-    });
-  } catch (error) {
-    // Print the whole error: harness failures need their stack and `cause`, not just the message.
-    console.error(error);
-    process.exitCode = 1;
-  }
+  });
+} catch (error) {
+  // Print the whole error: harness failures need their stack and `cause`, not just the message.
+  console.error(error);
+  process.exitCode = 1;
 }
 
 async function runHarness(
