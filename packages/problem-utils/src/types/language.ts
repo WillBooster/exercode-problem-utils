@@ -63,7 +63,7 @@ export const languageIdToDefinition: Readonly<Record<string, Readonly<LanguageDe
         `<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -73,7 +73,7 @@ export const languageIdToDefinition: Readonly<Record<string, Readonly<LanguageDe
       );
     },
     buildCommand: () => ['dotnet', 'build', 'Main.csproj', '--configuration', 'Release', '--verbosity', 'quiet'],
-    command: () => ['dotnet', 'bin/Release/net8.0/Main.dll'],
+    command: () => ['dotnet', 'bin/Release/net10.0/Main.dll'],
     grammer: cLikeGrammer,
   },
 
