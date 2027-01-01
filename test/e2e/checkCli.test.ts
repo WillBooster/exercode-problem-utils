@@ -24,6 +24,7 @@ function runCheck(
     // The workflow run that executes these tests must not report the failures of their fixtures.
     env: { ...process.env, GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '', ...env },
     timeout: 110_000,
+    maxBuffer: 64 * 1024 * 1024,
   });
 }
 
@@ -94,7 +95,7 @@ test('check reports a model answer that fails a test case', { timeout: 120_000 }
   const summary = await fs.promises.readFile(summaryPath, 'utf8');
   expect(summary).toContain('### ✗ a_plus_b_file model_answers/javascript_wa');
   expect(summary).toContain('WRONG_ANSWER on test case');
-  expect(summary).toContain(`(cd ${problemDir} && bun x exercode-problem judge model_answers/javascript_wa)`);
+  expect(summary).toContain(`(cd ./${problemDir} && bun x exercode-problem judge model_answers/javascript_wa)`);
   expect(result.stderr).toContain('WRONG_ANSWER on test case');
   expect(result.stdout).toContain('0 passed, 1 failed');
   expect(result.status).toBe(1);
@@ -255,21 +256,19 @@ test('check judges only what the commits since a base affect', { timeout: 120_00
   expect(documentResult.status, documentResult.stderr).toBe(0);
   expect(documentResult.stdout).toContain('0 passed, 0 failed, 0 not judged (0 runs, ');
 
-  // A problem imports the repository's own packages from their source.
-  await fs.promises.mkdir(path.join(repoDir, 'packages', 'helper'), { recursive: true });
-  await fs.promises.writeFile(path.join(repoDir, 'packages', 'helper', 'index.ts'), 'export {};\n');
-  await fs.promises.mkdir(path.join(repoDir, 'node_modules', '@course'), { recursive: true });
-  await fs.promises.symlink('../../packages/helper', path.join(repoDir, 'node_modules', '@course', 'helper'));
+  // Files outside the problems may belong to the environment, wherever they are.
+  await fs.promises.mkdir(path.join(repoDir, '.config'));
+  await fs.promises.writeFile(path.join(repoDir, '.config', 'mise.toml'), '');
   commit();
-  const packageResult = runCheck(rootDir, ['--changed-since', documentCommit]);
-  expect(packageResult.status, packageResult.stderr).toBe(0);
-  expect(packageResult.stdout).toContain('1 passed, 0 failed, 0 not judged (1 runs, ');
-  const packageCommit = git('rev-parse', 'HEAD').trim();
+  const configurationResult = runCheck(rootDir, ['--changed-since', documentCommit]);
+  expect(configurationResult.status, configurationResult.stderr).toBe(0);
+  expect(configurationResult.stdout).toContain('1 passed, 0 failed, 0 not judged (1 runs, ');
+  const configurationCommit = git('rev-parse', 'HEAD').trim();
 
   // The three judgeable problems are alike, so one of them represents the environment.
   await fs.promises.writeFile(path.join(repoDir, 'bun.lock'), '{ }\n');
   commit();
-  const environmentResult = runCheck(rootDir, ['--changed-since', packageCommit]);
+  const environmentResult = runCheck(rootDir, ['--changed-since', configurationCommit]);
   expect(environmentResult.status, environmentResult.stderr).toBe(0);
   expect(environmentResult.stdout).toContain('1 passed, 0 failed, 0 not judged (1 runs, ');
 
@@ -292,6 +291,13 @@ test('check judges only what the commits since a base affect', { timeout: 120_00
   const emptiedResult = runCheck(rootDir, ['--changed-since', lastProblemsCommit]);
   expect(emptiedResult.status, emptiedResult.stderr).toBe(0);
   expect(emptiedResult.stdout).toContain('0 passed, 0 failed, 0 not judged (0 runs, ');
+
+  const emptiedCommit = git('rev-parse', 'HEAD').trim();
+  await fs.promises.rm(rootDir, { recursive: true });
+  commit();
+  expect(runCheck(rootDir, ['--changed-since', emptiedCommit]).status).toBe(0);
+  expect(runCheck(path.join(repoDir, 'misspelled'), ['--changed-since', emptiedCommit]).status).not.toBe(0);
+  await fs.promises.mkdir(rootDir);
 
   // Passing would hide that the affected problems are unknown.
   expect(runCheck(rootDir, ['--changed-since', '']).status).not.toBe(0);
@@ -320,7 +326,7 @@ test(
     await fs.promises.cp('example/a_plus_b_file', path.join(tempRoot, 'a_plus_b_file'), { recursive: true });
 
     const sampleResult = runCheck(tempRoot, ['--sample']);
-    const skippedResult = runCheck(tempRoot, ['--skip', 'a_plus_b_file']);
+    const skippedResult = runCheck(tempRoot, ['--sample', '--skip', 'a_plus_b_file']);
 
     expect(sampleResult.status, sampleResult.stderr).toBe(0);
     expect(sampleResult.stdout).toContain('1 passed, 0 failed, 0 not judged (1 runs, ');
@@ -393,6 +399,12 @@ test('check samples every way to judge an answer', { timeout: 120_000 }, async (
   await fs.promises.mkdir(path.join(wrongDir, 'model_answers.fails', 'python'), { recursive: true });
   await fs.promises.writeFile(path.join(wrongDir, 'model_answers.fails', 'python', 'main.py'), 'raise SystemExit(1)\n');
 
+  // A rejected answer does not show that Python runs.
+  const pythonDir = await copyProblem('zz_python');
+  await fs.promises.rm(path.join(pythonDir, 'model_answers'), { recursive: true });
+  await fs.promises.mkdir(path.join(pythonDir, 'model_answers', 'python'), { recursive: true });
+  await fs.promises.writeFile(path.join(pythonDir, 'model_answers', 'python', 'main.py'), 'raise SystemExit(1)\n');
+
   const result = runCheck(tempRoot, ['--sample']);
 
   const judged = [...`${result.stdout}${result.stderr}`.matchAll(/[✓✗] (\S+ model_answers[\w./]*)/gu)].map(
@@ -404,6 +416,7 @@ test('check samples every way to judge an answer', { timeout: 120_000 }, async (
     'wrapped_judge model_answers/javascript',
     'wrong_answer model_answers.fails/python',
     'wrong_answer model_answers/javascript',
+    'zz_python model_answers/python',
   ]);
 });
 
@@ -447,4 +460,20 @@ test('check summarizes only the output that the judge expected', { timeout: 120_
   expect(summary).toContain('silent expectation');
   expect(summary).toContain('custom output');
   expect(summary).not.toContain('unused expectation');
+
+  // GitHub drops a summary above 1 MiB, so the totals must survive any number of failures.
+  for (let index = 0; index < 600; index++) {
+    const invalidDir = path.join(tempRoot, `${'あ'.repeat(60)}${index}`);
+    await fs.promises.mkdir(invalidDir);
+    await fs.promises.writeFile(
+      path.join(invalidDir, 'problem.md'),
+      `---\nname: n\nagentChallenge:\n${Array.from({ length: 40 }, (_, key) => `  ${'い'.repeat(20)}${key}: 1\n`).join('')}---\n`
+    );
+  }
+  const largeSummaryPath = path.join(tempRoot, 'large.md');
+  runCheck(tempRoot, ['--only', 'あ'], { GITHUB_STEP_SUMMARY: largeSummaryPath });
+  const largeSummary = await fs.promises.readFile(largeSummaryPath, 'utf8');
+  expect(Buffer.byteLength(largeSummary)).toBeLessThan(1024 * 1024);
+  expect(largeSummary).toContain('600 failed');
+  expect(largeSummary).toMatch(/The log names \d+ more failures\.\n$/u);
 });

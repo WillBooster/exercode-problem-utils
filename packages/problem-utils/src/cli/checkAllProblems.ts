@@ -27,14 +27,19 @@ import { formatDefaultHarnessError, MISSING_TEST_CASES_ERROR } from './runSingle
 import {
   filterChangedProblems,
   isEnvironmentChanged,
+  isProblemMarkdown,
+  type PlannedRun,
   type Problem,
   readChangedFilePaths,
   sampleProblems,
+  wasDirectoryDeleted,
 } from './selectProblems.js';
 
 const RUN_TIMEOUT_MS = 600_000;
 const MAX_RUN_OUTPUT_BYTES = 64 * 1024 * 1024;
 const MAX_FAILURE_DETAIL_LENGTH = 1000;
+/** GitHub drops the whole summary of a step above 1 MiB. The rest is left for other commands of the step. */
+const MAX_STEP_SUMMARY_BYTES = 900_000;
 /** What a judge.ts or a module beside it contains when it starts a server on the port that the Tomcat and Spring Boot presets share. */
 const FIXED_PORT_MARKERS = ['problem-utils/presets/tomcat', 'problem-utils/presets/springBoot', '59000', '59_000'];
 
@@ -47,7 +52,6 @@ interface CheckOptions {
   only?: string[];
   skip?: string[];
   changedSince?: string;
-  environmentPath?: string[];
   sample?: boolean;
   shard?: Shard;
 }
@@ -58,13 +62,9 @@ export interface Shard {
   count: number;
 }
 
-interface CheckRun {
+interface CheckRun extends PlannedRun {
   problemDir: string;
-  answerDir: string;
-  /** Whether all test cases must be accepted (`model_answers`) or at least one must fail (`model_answers.fails`). */
-  expectation: 'accepted' | 'rejected';
   usesFixedPort: boolean;
-  usesDefaultJudge: boolean;
 }
 
 interface CheckFailure {
@@ -83,7 +83,8 @@ interface CheckFailure {
  */
 export async function checkAllProblems(options: CheckOptions): Promise<number> {
   const rootDir = path.resolve(options.rootDir);
-  const allProblemDirs = await findProblemDirs(rootDir);
+  const isDeleted = options.changedSince !== undefined && wasDirectoryDeleted(rootDir, options.changedSince);
+  const allProblemDirs = isDeleted ? [] : await findProblemDirs(rootDir);
   const allProblems = allProblemDirs.map((dir): Problem => ({
     dir,
     // Normalize to forward slashes so --only / --skip substrings like courses/foo match on Windows.
@@ -156,27 +157,35 @@ export async function checkAllProblems(options: CheckOptions): Promise<number> {
 
 /** Tell the author of a problem in Markdown what failed and how to repeat it. */
 function formatStepSummary(totals: string, failures: readonly CheckFailure[], notJudged: readonly string[]): string {
-  const sections = [`## Judged problems\n\n${totals}`];
-  for (const { label, message, run, outputs } of failures) {
-    sections.push(`### ✗ ${label}`);
-    if (run) {
-      const expectation =
-        run.expectation === 'accepted' ? 'every test case is accepted' : 'at least one test case is rejected';
-      sections.push(`Expected: ${expectation}. Actual:`);
+  let summary = `## Judged problems\n\n${totals}\n\n`;
+  if (notJudged.length > 0) summary += `### Not judged\n\n${notJudged.map((line) => `- ${line}`).join('\n')}\n\n`;
+  for (const [index, failure] of failures.entries()) {
+    const section = formatFailure(failure);
+    if (Buffer.byteLength(summary + section) > MAX_STEP_SUMMARY_BYTES) {
+      return `${summary}The log names ${failures.length - index} more failures.\n`;
     }
-    sections.push(toCodeBlock(message));
-    if (outputs?.expected !== undefined) sections.push('Expected output:', toCodeBlock(outputs.expected));
-    if (outputs) sections.push('Actual output:', toCodeBlock(outputs.actual));
-    if (run) {
-      const problemDir = path.relative(process.cwd(), run.problemDir) || '.';
-      const command = `bun x exercode-problem judge ${quoteForShell(path.relative(run.problemDir, run.answerDir))}`;
-      sections.push('Repeat it locally:', toCodeBlock(`(cd ${quoteForShell(problemDir)} && ${command})`));
-    }
+    summary += section;
   }
-  if (notJudged.length > 0) {
-    sections.push('### Not judged', notJudged.map((line) => `- ${line}`).join('\n'));
+  return summary;
+}
+
+function formatFailure({ label, message, run, outputs }: CheckFailure): string {
+  const sections = [`### ✗ ${label}`];
+  if (run) {
+    const expectation =
+      run.expectation === 'accepted' ? 'every test case is accepted' : 'at least one test case is rejected';
+    sections.push(`Expected: ${expectation}. Actual:`);
   }
-  return `${sections.join('\n\n')}\n`;
+  sections.push(toCodeBlock(message));
+  if (outputs?.expected !== undefined) sections.push('Expected output:', toCodeBlock(outputs.expected));
+  if (outputs) sections.push('Actual output:', toCodeBlock(outputs.actual));
+  if (run) {
+    // Without the prefix, the shell reads a leading dash as an option and looks other names up in CDPATH.
+    const problemDir = `./${path.relative(process.cwd(), run.problemDir)}`;
+    const command = `bun x exercode-problem judge ${quoteForShell(path.relative(run.problemDir, run.answerDir))}`;
+    sections.push('Repeat it locally:', toCodeBlock(`(cd ${quoteForShell(problemDir)} && ${command})`));
+  }
+  return `${sections.join('\n\n')}\n\n`;
 }
 
 /** Apply the options that narrow the check, adding every affected problem that --skip leaves out to `notJudged`. */
@@ -196,11 +205,10 @@ async function selectProblems(
     // --sample alone also works outside a Git working tree.
     const changed = changedFilePaths.length === 0 ? [] : filterChangedProblems(rootDir, candidates, changedFilePaths);
     const needsSample =
-      options.sample || (await isEnvironmentChanged(rootDir, candidates, changedFilePaths, options.environmentPath));
-    const sampleable = needsSample ? candidates.filter((problem) => !isSkipped(problem)) : [];
-    const judgeable = await filterJudgeableProblems(sampleable);
-    // An update of the environment affects no problem that cannot be judged, but an explicit sample must not be empty.
-    const sample = judgeable.length === 0 && options.sample ? sampleable : await sampleProblems(judgeable);
+      options.sample || (changedFilePaths.length > 0 && isEnvironmentChanged(rootDir, candidates, changedFilePaths));
+    let sample = needsSample ? await sampleJudgeableProblems(candidates.filter((problem) => !isSkipped(problem))) : [];
+    // An update of the environment affects no problem that cannot be judged, but an explicit sample names them.
+    if (options.sample && sample.length === 0) sample = [...candidates];
     console.info(`Selected ${changed.length} changed problems and a sample of ${sample.length} problems.`);
     const affected = new Set([...changed, ...sample]);
     selected = candidates.filter((problem) => affected.has(problem));
@@ -212,14 +220,13 @@ async function selectProblems(
   return selected.filter((problem) => !isSkipped(problem));
 }
 
-/** Problems that fail before they are judged stay in, since an update of the runtimes or packages can cause that. */
-async function filterJudgeableProblems(problems: readonly Problem[]): Promise<Problem[]> {
-  const judgeable = [];
+async function sampleJudgeableProblems(problems: readonly Problem[]): Promise<Problem[]> {
+  const plannedProblems = [];
   for (const problem of problems) {
     const plan = await planProblemCheck(problem.dir);
-    if (plan.type !== 'notJudged') judgeable.push(problem);
+    if (plan.type !== 'notJudged') plannedProblems.push({ problem, runs: plan.type === 'runs' ? plan.runs : [] });
   }
-  return judgeable;
+  return sampleProblems(plannedProblems);
 }
 
 type ProblemCheckPlan =
@@ -256,9 +263,11 @@ async function planProblemCheck(problemDir: string): Promise<ProblemCheckPlan> {
   // Without test cases, stdioJudgePreset prints a single accepted sentinel result, so a standard
   // problem with an empty or missing test_cases/ would otherwise pass without being judged —
   // unless static-analysis rules or manual scoring make the problem judgeable without them.
+  let judge: PlannedRun['judge'] = 'judge.ts';
   const judgeSource = await readFileIfExists(path.join(problemDir, 'judge.ts'));
   if (judgeSource === undefined) {
     const testCases = await readTestCases(path.join(problemDir, 'test_cases'));
+    judge = testCases.length > 0 ? 'default' : 'code rules';
     if (testCases.length === 0) {
       if ('error' in frontMatterResult) {
         return {
@@ -275,8 +284,7 @@ async function planProblemCheck(problemDir: string): Promise<ProblemCheckPlan> {
     }
   }
 
-  const usesDefaultJudge = judgeSource === undefined;
-  const usesFixedPort = !usesDefaultJudge && (await startsServerOnFixedPort(problemDir));
+  const usesFixedPort = judgeSource !== undefined && (await startsServerOnFixedPort(problemDir));
   return {
     type: 'runs',
     runs: [
@@ -285,14 +293,14 @@ async function planProblemCheck(problemDir: string): Promise<ProblemCheckPlan> {
         answerDir,
         expectation: 'accepted',
         usesFixedPort,
-        usesDefaultJudge,
+        judge,
       })),
       ...failingModelAnswerDirs.map((answerDir): CheckRun => ({
         problemDir,
         answerDir,
         expectation: 'rejected',
         usesFixedPort,
-        usesDefaultJudge,
+        judge,
       })),
     ],
   };
@@ -407,7 +415,7 @@ async function summarizeHarnessFailure(
 }
 
 async function describeRejection(
-  { problemDir, usesDefaultJudge }: CheckRun,
+  { problemDir, judge }: CheckRun,
   result: TestCaseResult
 ): Promise<Pick<CheckFailure, 'message' | 'outputs'>> {
   const { decisionCode, feedbackMarkdown, stderr, stdout, testCaseId } = result;
@@ -416,7 +424,7 @@ async function describeRejection(
   const message = truncate([verdict, details.join('\n')].filter(Boolean).join(': '));
 
   // A custom judge may expect something else than the files in test_cases/.
-  const testCases = usesDefaultJudge ? await readTestCases(path.join(problemDir, 'test_cases')) : [];
+  const testCases = judge === 'judge.ts' ? [] : await readTestCases(path.join(problemDir, 'test_cases'));
   const expected = testCases.find((testCase) => testCase.id === testCaseId)?.output;
   if (expected === undefined)
     return stdout === undefined ? { message } : { message, outputs: { actual: truncate(stdout) } };
@@ -434,7 +442,7 @@ async function visitDirectory(dir: string, problemDirs: string[]): Promise<void>
   // Traversal errors (e.g. an unreadable subtree) must fail the check: skipping them silently
   // could report a green result while covering only part of the repository.
   const entries = await fs.readdir(dir, { withFileTypes: true });
-  if (entries.some((entry) => entry.isFile() && (entry.name === 'problem.md' || entry.name.endsWith('.problem.md')))) {
+  if (entries.some((entry) => entry.isFile() && isProblemMarkdown(entry.name))) {
     problemDirs.push(dir);
     return;
   }

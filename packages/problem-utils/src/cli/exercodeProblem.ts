@@ -33,12 +33,6 @@ const judgeAll = defineCommand({
       description:
         'Judge only the problems changed since the commit, plus a sample when the runtimes or packages changed',
     },
-    environmentPath: {
-      type: 'string',
-      multiple: true,
-      placeholder: 'glob',
-      description: 'Treat a change to these files, from the repository root, like a change of the runtimes',
-    },
     sample: {
       type: 'boolean',
       description: 'Judge few problems that cover every answer file type, build tool and judge package',

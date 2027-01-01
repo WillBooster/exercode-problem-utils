@@ -4,33 +4,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import { findEntryPointFile } from '../helpers/findEntryPointFile.js';
-import {
-  FAILING_MODEL_ANSWERS_DIRNAME,
-  findFailingModelAnswerDirs,
-  findModelAnswerDirs,
-  MODEL_ANSWERS_DIRNAME,
-} from '../helpers/findModelAnswerDirs.js';
-import { readTestCases } from '../helpers/readTestCases.js';
 
-/** Files at the repository root that decide which runtimes and packages every problem is judged with. */
-const ENVIRONMENT_PATH_GLOBS = [
-  '.github/workflows/**',
-  '.mise.toml',
-  '.python-version',
-  '.tool-versions',
-  'bun.lock',
-  'bun.lockb',
-  'bunfig.toml',
-  'mise.lock',
-  'mise.toml',
-  'package-lock.json',
-  'package.json',
-  'patches/**',
-  'pnpm-lock.yaml',
-  'pyproject.toml',
-  'uv.lock',
-  'yarn.lock',
-];
+/** Files outside the problems that cannot change how an answer is judged. Any other file might, so it is not listed here. */
+const HARMLESS_PATH_GLOBS = ['**/*.md', '**/course.{yaml,yml}', '**/*.contest.yaml'].map(
+  (pattern) => new Bun.Glob(pattern)
+);
 
 const BUILD_MANIFEST_FILE_NAMES = new Set([
   'Gemfile',
@@ -41,6 +19,14 @@ const BUILD_MANIFEST_FILE_NAMES = new Set([
   'pyproject.toml',
   'requirements.txt',
 ]);
+
+export interface PlannedRun {
+  answerDir: string;
+  /** Whether all test cases must be accepted (`model_answers`) or at least one must fail (`model_answers.fails`). */
+  expectation: 'accepted' | 'rejected';
+  /** `code rules` is the default judge without test cases, which never runs the answer. */
+  judge: 'judge.ts' | 'default' | 'code rules';
+}
 
 export interface Problem {
   dir: string;
@@ -54,7 +40,15 @@ export interface Problem {
  */
 export function readChangedFilePaths(rootDir: string, baseCommit: string): string[] {
   // --no-renames reports both the old and the new path of a moved file. --no-relative overrides the user's diff.relative.
-  return runGit(rootDir, ['diff', '--name-only', '--no-renames', '--no-relative', '-z', `${baseCommit}...HEAD`, '--'])
+  return runGit(findExistingAncestor(rootDir), [
+    'diff',
+    '--name-only',
+    '--no-renames',
+    '--no-relative',
+    '-z',
+    `${baseCommit}...HEAD`,
+    '--',
+  ])
     .split('\0')
     .filter(Boolean);
 }
@@ -72,71 +66,43 @@ export function filterChangedProblems(
   });
 }
 
-/** Only a copy of a problem's directory is judged, so it reads no other files than these and linked packages. */
-export async function isEnvironmentChanged(
+export function isEnvironmentChanged(
   rootDir: string,
   problems: readonly Problem[],
-  changedFilePaths: readonly string[],
-  additionalGlobs: readonly string[] = []
-): Promise<boolean> {
-  const globs = [...ENVIRONMENT_PATH_GLOBS, ...additionalGlobs].map((pattern) => new Bun.Glob(pattern));
-  if (changedFilePaths.some((filePath) => globs.some((glob) => glob.match(filePath)))) return true;
-  if (changedFilePaths.length === 0) return false;
-
-  const repositoryDir = runGit(rootDir, ['rev-parse', '--show-toplevel']).replace(/\n$/u, '');
+  changedFilePaths: readonly string[]
+): boolean {
   const rootPath = readPathFromRepository(rootDir);
-  const problemDirs = problems.map(({ relativeDir }) => path.join(rootPath, relativeDir));
-  const packageDirs = await findLinkedPackageDirs(repositoryDir, problemDirs);
+  const problemDirs = [
+    ...problems.map(({ relativeDir }) => path.join(rootPath, relativeDir)),
+    // The directories of moved and deleted problems no longer exist.
+    ...changedFilePaths.filter((filePath) => isProblemMarkdown(path.basename(filePath))).map(path.dirname),
+  ];
   return changedFilePaths.some(
     (filePath) =>
-      packageDirs.some((dir) => isInside(filePath, dir)) && !problemDirs.some((dir) => isInside(filePath, dir))
+      !HARMLESS_PATH_GLOBS.some((glob) => glob.match(filePath)) && !problemDirs.some((dir) => isInside(filePath, dir))
   );
 }
 
-/** Find the repository's own packages that problems can import, as paths from the repository root. */
-async function findLinkedPackageDirs(repositoryDir: string, problemDirs: readonly string[]): Promise<string[]> {
-  const importingDirs = new Set<string>();
-  for (let dir of problemDirs) {
-    while (!importingDirs.has(dir)) {
-      importingDirs.add(dir);
-      dir = path.dirname(dir);
-    }
-  }
-  const packageDirs = new Set<string>();
-  // The loop also visits the packages added meanwhile, which can import further ones.
-  for (const dir of importingDirs) {
-    for (const packagePath of await listPackagePaths(path.join(repositoryDir, dir, 'node_modules'))) {
-      const packageDir = path.relative(repositoryDir, await fs.realpath(packagePath));
-      if (packageDir.split(path.sep).some((name) => name === 'node_modules' || name === '..')) continue;
-      packageDirs.add(packageDir);
-      importingDirs.add(packageDir);
-    }
-  }
-  return [...packageDirs];
+/** Whether a directory that no longer exists had a file at `baseCommit`, unlike a misspelled one. */
+export function wasDirectoryDeleted(rootDir: string, baseCommit: string): boolean {
+  if (existsSync(rootDir)) return false;
+  const rootPath = readPathFromRepository(rootDir);
+  return readChangedFilePaths(rootDir, baseCommit).some((filePath) => isInside(filePath, rootPath));
 }
 
-async function listPackagePaths(nodeModulesDir: string): Promise<string[]> {
-  if (!existsSync(nodeModulesDir)) return [];
-  const names = await fs.readdir(nodeModulesDir);
-  const scopedPaths = await Promise.all(
-    names.map(async (name) => {
-      const packagePath = path.join(nodeModulesDir, name);
-      if (!name.startsWith('@')) return packagePath;
-      const scopedNames = await fs.readdir(packagePath);
-      return scopedNames.map((scopedName) => path.join(packagePath, scopedName));
-    })
-  );
-  // A link of a removed package leads nowhere.
-  return scopedPaths.flat().filter((packagePath) => existsSync(packagePath));
+export function isProblemMarkdown(fileName: string): boolean {
+  return fileName === 'problem.md' || fileName.endsWith('.problem.md');
 }
 
 /**
  * Choose few problems that together cover every answer file type with every way to judge it, every build tool, and
  * every top-level directory. The same problems always yield the same sample.
  */
-export async function sampleProblems(problems: readonly Problem[]): Promise<Problem[]> {
+export async function sampleProblems(
+  plannedProblems: readonly { problem: Problem; runs: readonly PlannedRun[] }[]
+): Promise<Problem[]> {
   const candidates = await Promise.all(
-    problems.map(async (problem) => ({ problem, features: await readFeatures(problem) }))
+    plannedProblems.map(async ({ problem, runs }) => ({ problem, features: await readFeatures(problem, runs) }))
   );
   const uncovered = new Set(candidates.flatMap(({ features }) => features));
   const sample: Problem[] = [];
@@ -154,39 +120,45 @@ export async function sampleProblems(problems: readonly Problem[]): Promise<Prob
   return sample;
 }
 
-async function readFeatures({ dir, relativeDir }: Problem): Promise<string[]> {
+async function readFeatures({ dir, relativeDir }: Problem, runs: readonly PlannedRun[]): Promise<string[]> {
   const features = new Set<string>();
   const [topDirName, ...rest] = relativeDir.split('/');
   if (rest.length > 0) features.add(`directory ${topDirName}`);
-
-  const fileExtensions = new Set<string>();
-  for (const entry of await fs.readdir(dir, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile()) continue;
-    if (BUILD_MANIFEST_FILE_NAMES.has(entry.name)) features.add(`build ${entry.name}`);
-    const [answersDirName = ''] = path.relative(dir, entry.parentPath).split(path.sep);
-    if ([MODEL_ANSWERS_DIRNAME, FAILING_MODEL_ANSWERS_DIRNAME].includes(answersDirName))
-      fileExtensions.add(path.extname(entry.name));
+  for (const fileName of await listFileNames(dir)) {
+    if (BUILD_MANIFEST_FILE_NAMES.has(fileName)) features.add(`build ${fileName}`);
   }
 
   // The same language runs in different ways, e.g. Kotlin by the default judge and in an Android project.
-  const judgePackages = await readJudgePackages(path.join(dir, 'judge.ts'));
-  // Without test cases, the default judge only checks the text of an answer.
-  const testCases = await readTestCases(path.join(dir, 'test_cases'));
-  const defaultJudge = testCases.length > 0 ? 'the default judge' : 'static analysis';
-  for (const answerDir of [...(await findModelAnswerDirs(dir)), ...(await findFailingModelAnswerDirs(dir))]) {
-    const extension = path.extname((await findEntryPointFile(answerDir)) ?? '');
-    for (const judgePackage of judgePackages ?? [defaultJudge]) features.add(`run ${extension} by ${judgePackage}`);
+  const judgePackages = runs.some(({ judge }) => judge === 'judge.ts')
+    ? await readJudgePackages(path.join(dir, 'judge.ts'))
+    : [];
+  // A wrong answer is also rejected when its language no longer runs, so it cannot stand for an accepted one.
+  for (const { answerDir, expectation, judge } of runs) {
+    const entryPoint = await findEntryPointFile(answerDir);
+    const entryFeature = `${expectation} ${path.extname(entryPoint ?? '')} entry point`;
+    if (judge !== 'judge.ts') {
+      features.add(`${entryFeature} by ${judge}`);
+      continue;
+    }
+    // A custom judge may run any file of an answer, whereas the default one runs only the entry point.
+    const fileNames = await listFileNames(answerDir);
+    const fileExtensions = new Set(fileNames.map((fileName) => path.extname(fileName)));
+    for (const judgePackage of judgePackages) {
+      features.add(`${entryFeature} by ${judgePackage}`);
+      for (const extension of fileExtensions) features.add(`${expectation} ${extension} file by ${judgePackage}`);
+    }
   }
-  // A custom judge may run any file of an answer, whereas the default one runs only the entry point.
-  for (const extension of judgePackages ? fileExtensions : []) {
-    for (const judgePackage of judgePackages ?? []) features.add(`answer ${extension} judged by ${judgePackage}`);
-  }
+  // An update can make the check refuse problems that it judged before.
+  if (runs.length === 0) features.add('refused');
   return [...features];
 }
 
-/** Returns `undefined` for a problem without a judge of its own. */
-async function readJudgePackages(judgePath: string): Promise<string[] | undefined> {
-  if (!existsSync(judgePath)) return undefined;
+async function listFileNames(dir: string): Promise<string[]> {
+  const entries = await fs.readdir(dir, { recursive: true, withFileTypes: true });
+  return entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
+}
+
+async function readJudgePackages(judgePath: string): Promise<string[]> {
   const packages = new Set<string>();
   const modulePaths = new Set([judgePath]);
   // The loop also visits the modules added meanwhile.
@@ -212,8 +184,15 @@ async function readJudgePackages(judgePath: string): Promise<string[] | undefine
   return packages.size > 0 ? [...packages] : ['no package'];
 }
 
+/** Also works for a directory that no longer exists. */
 function readPathFromRepository(rootDir: string): string {
-  return runGit(rootDir, ['rev-parse', '--show-prefix']).replace(/\n$/u, '') || '.';
+  const existingDir = findExistingAncestor(rootDir);
+  const prefix = runGit(existingDir, ['rev-parse', '--show-prefix']).replace(/\n$/u, '');
+  return path.join(prefix, path.relative(existingDir, rootDir));
+}
+
+function findExistingAncestor(dir: string): string {
+  return existsSync(dir) ? dir : findExistingAncestor(path.dirname(dir));
 }
 
 function isInside(filePath: string, dir: string): boolean {
