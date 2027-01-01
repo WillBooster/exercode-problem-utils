@@ -95,7 +95,7 @@ test('check reports a model answer that fails a test case', { timeout: 120_000 }
   const summary = await fs.promises.readFile(summaryPath, 'utf8');
   expect(summary).toContain('### ✗ a_plus_b_file model_answers/javascript_wa');
   expect(summary).toContain('WRONG_ANSWER on test case');
-  expect(summary).toContain(`(cd ./${problemDir} && bun x exercode-problem judge model_answers/javascript_wa)`);
+  expect(summary).toContain(`(cd ./${problemDir} && bun x exercode-problem)`);
   expect(result.stderr).toContain('WRONG_ANSWER on test case');
   expect(result.stdout).toContain('0 passed, 1 failed');
   expect(result.status).toBe(1);
