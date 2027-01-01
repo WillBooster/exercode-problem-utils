@@ -129,9 +129,9 @@ async function readFeatures({ dir, relativeDir }: Problem, runs: readonly Planne
   }
 
   // The same language runs in different ways, e.g. Kotlin by the default judge and in an Android project.
-  const judgePackages = runs.some(({ judge }) => judge === 'judge.ts')
-    ? await readJudgePackages(path.join(dir, 'judge.ts'))
-    : [];
+  const hasJudge = runs.some(({ judge }) => judge === 'judge.ts');
+  const { packages } = await readJudgeImports(hasJudge ? [path.join(dir, 'judge.ts')] : []);
+  const judgePackages = packages.size > 0 ? packages : ['no package'];
   // A wrong answer is also rejected when its language no longer runs, so it cannot stand for an accepted one.
   for (const { answerDir, expectation, judge } of runs) {
     const entryPoint = await findEntryPointFile(answerDir);
@@ -158,30 +158,44 @@ async function listFileNames(dir: string): Promise<string[]> {
   return entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
 }
 
-async function readJudgePackages(judgePath: string): Promise<string[]> {
+/** Follow the imports of a judge through its local modules and the repository's own packages. */
+export async function readJudgeImports(
+  judgePaths: readonly string[]
+): Promise<{ modulePaths: Set<string>; packages: Set<string> }> {
+  const modulePaths = new Set(judgePaths);
   const packages = new Set<string>();
-  const modulePaths = new Set([judgePath]);
   // The loop also visits the modules added meanwhile.
   for (const modulePath of modulePaths) {
-    try {
-      const imports = new Bun.Transpiler({ loader: modulePath.endsWith('x') ? 'tsx' : 'ts' }).scanImports(
-        await fs.readFile(modulePath, 'utf8')
-      );
-      for (const { path: specifier } of imports) {
-        if (specifier.startsWith('node:')) continue;
-        if (!specifier.startsWith('.')) {
-          packages.add(specifier);
-          continue;
-        }
-        const importedPath = Bun.resolveSync(specifier, path.dirname(modulePath));
-        if (/\.[cm]?[jt]sx?$/u.test(importedPath)) modulePaths.add(importedPath);
-      }
-    } catch {
-      // Judging the problem reports the syntax error or the missing module under its name.
-      packages.add('unknown');
+    for (const specifier of await readImportSpecifiers(modulePath)) {
+      if (!specifier.startsWith('.') && !specifier.startsWith('node:')) packages.add(specifier);
+      const importedPath = await resolveRepositoryModule(specifier, modulePath);
+      if (importedPath) modulePaths.add(importedPath);
     }
   }
-  return packages.size > 0 ? [...packages] : ['no package'];
+  return { modulePaths, packages };
+}
+
+async function readImportSpecifiers(modulePath: string): Promise<string[]> {
+  const source = await fs.readFile(modulePath, 'utf8');
+  try {
+    const transpiler = new Bun.Transpiler({ loader: modulePath.endsWith('x') ? 'tsx' : 'ts' });
+    return transpiler.scanImports(source).map((item) => item.path);
+  } catch {
+    // Judging the problem reports the syntax error under its name.
+    return ['unknown'];
+  }
+}
+
+/** Returns `undefined` for a built-in, external or missing module and for a file that is no script. */
+async function resolveRepositoryModule(specifier: string, importerPath: string): Promise<string | undefined> {
+  let importedPath: string;
+  try {
+    importedPath = await fs.realpath(Bun.resolveSync(specifier, path.dirname(importerPath)));
+  } catch {
+    return undefined;
+  }
+  const isExternal = importedPath.split(path.sep).includes('node_modules');
+  return !isExternal && /\.[cm]?[jt]sx?$/u.test(importedPath) ? importedPath : undefined;
 }
 
 /** Also works for a directory that no longer exists. */

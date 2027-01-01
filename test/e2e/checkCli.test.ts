@@ -452,6 +452,13 @@ test('check summarizes only the output that the judge expected', { timeout: 120_
     path.join(customDir, 'judge.ts'),
     `console.log('TEST_CASE_RESULT ' + JSON.stringify({ testCaseId: '1', decisionCode: 4000, stdout: 'custom output' }));\n`
   );
+  const blockedDir = path.join(tempRoot, 'blocked');
+  await fs.promises.cp(silentDir, blockedDir, { recursive: true });
+  await fs.promises.writeFile(path.join(blockedDir, 'test_cases', '1.out'), 'unused expectation\n');
+  await fs.promises.writeFile(
+    path.join(blockedDir, 'problem.md'),
+    '---\nname: blocked\nrequiredRegExpsInCode: [missing]\n---\n\nText.\n'
+  );
   const summaryPath = path.join(tempRoot, 'summary.md');
 
   runCheck(tempRoot, [], { GITHUB_STEP_SUMMARY: summaryPath });
@@ -476,4 +483,26 @@ test('check summarizes only the output that the judge expected', { timeout: 120_
   expect(Buffer.byteLength(largeSummary)).toBeLessThan(1024 * 1024);
   expect(largeSummary).toContain('600 failed');
   expect(largeSummary).toMatch(/The log names \d+ more failures\.\n$/u);
+});
+
+test('check runs judges of the fixed port one after another', { timeout: 120_000 }, async () => {
+  const tempRoot = await copyProblemToTempRoot();
+  const helperDir = path.join(tempRoot, 'helper');
+  await fs.promises.mkdir(helperDir);
+  await fs.promises.writeFile(
+    path.join(helperDir, 'index.ts'),
+    `const server = Bun.serve({ port: 59_000, fetch: () => new Response() });
+await Bun.sleep(1000);
+await server.stop();
+console.log('TEST_CASE_RESULT ' + JSON.stringify({ testCaseId: '1', decisionCode: 2000 }));
+`
+  );
+  await fs.promises.mkdir(path.join(tempRoot, 'node_modules'));
+  await fs.promises.symlink('../helper', path.join(tempRoot, 'node_modules', 'judge-helper'));
+  await fs.promises.writeFile(path.join(tempRoot, 'a_plus_b_file', 'judge.ts'), "import 'judge-helper';\n");
+  await fs.promises.cp(path.join(tempRoot, 'a_plus_b_file'), path.join(tempRoot, 'second'), { recursive: true });
+
+  const result = runCheck(tempRoot, ['--concurrency', '2']);
+
+  expect(result.stdout, result.stderr).toContain('2 passed, 0 failed');
 });

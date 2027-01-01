@@ -31,6 +31,7 @@ import {
   type PlannedRun,
   type Problem,
   readChangedFilePaths,
+  readJudgeImports,
   sampleProblems,
   wasDirectoryDeleted,
 } from './selectProblems.js';
@@ -40,7 +41,7 @@ const MAX_RUN_OUTPUT_BYTES = 64 * 1024 * 1024;
 const MAX_FAILURE_DETAIL_LENGTH = 1000;
 /** GitHub drops the whole summary of a step above 1 MiB. The rest is left for other commands of the step. */
 const MAX_STEP_SUMMARY_BYTES = 900_000;
-/** What a judge.ts or a module beside it contains when it starts a server on the port that the Tomcat and Spring Boot presets share. */
+/** What a judge.ts or a module that it uses contains when it starts a server on the port that the Tomcat and Spring Boot presets share. */
 const FIXED_PORT_MARKERS = ['problem-utils/presets/tomcat', 'problem-utils/presets/springBoot', '59000', '59_000'];
 
 // DecisionCode is a plain const object (not a TypeScript enum), so it has no reverse mapping.
@@ -321,11 +322,15 @@ async function planAgentChallengeCheck(problemDir: string, agentChallenge: unkno
   return { type: 'failure', message: `invalid agentChallenge (see validate-problem): ${issues.join('; ')}` };
 }
 
-/** Searches every module that the judge may import, not only judge.ts: a needless match only costs time. */
+/** Searches every module that the judge may import or start, not only judge.ts: a needless match only costs time. */
 async function startsServerOnFixedPort(problemDir: string): Promise<boolean> {
+  const { modulePaths } = await readJudgeImports([path.join(problemDir, 'judge.ts')]);
   for await (const filePath of new Bun.Glob('**/*.{js,jsx,cjs,mjs,ts,tsx,cts,mts}').scan(problemDir)) {
     if (/^(?:model_answers[^/\\]*|node_modules|templates|test_cases)[/\\]/u.test(filePath)) continue;
-    const source = await fs.readFile(path.join(problemDir, filePath), 'utf8');
+    modulePaths.add(path.join(problemDir, filePath));
+  }
+  for (const modulePath of modulePaths) {
+    const source = await fs.readFile(modulePath, 'utf8');
     if (FIXED_PORT_MARKERS.some((marker) => source.includes(marker))) return true;
   }
   return false;
@@ -418,13 +423,16 @@ async function describeRejection(
   { problemDir, judge }: CheckRun,
   result: TestCaseResult
 ): Promise<Pick<CheckFailure, 'message' | 'outputs'>> {
-  const { decisionCode, feedbackMarkdown, stderr, stdout, testCaseId } = result;
+  const { decisionCode, exitStatus, feedbackMarkdown, stderr, stdout, testCaseId } = result;
   const verdict = `${decisionCodeNames.get(decisionCode) ?? decisionCode} on test case ${testCaseId}`;
   const details = [feedbackMarkdown, stderr].map((text) => text?.trim()).filter(Boolean);
   const message = truncate([verdict, details.join('\n')].filter(Boolean).join(': '));
 
-  // A custom judge may expect something else than the files in test_cases/.
-  const testCases = judge === 'judge.ts' ? [] : await readTestCases(path.join(problemDir, 'test_cases'));
+  // A custom judge may expect something else than the files in test_cases/, and the default one compares no output of an
+  // answer that it did not run.
+  const isOutputCompared =
+    judge === 'default' && decisionCode === DecisionCode.WRONG_ANSWER && exitStatus !== undefined;
+  const testCases = isOutputCompared ? await readTestCases(path.join(problemDir, 'test_cases')) : [];
   const expected = testCases.find((testCase) => testCase.id === testCaseId)?.output;
   if (expected === undefined)
     return stdout === undefined ? { message } : { message, outputs: { actual: truncate(stdout) } };
