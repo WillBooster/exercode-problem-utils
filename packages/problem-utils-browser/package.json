@@ -67,8 +67,8 @@
     "@types/bun": "1.5.0",
     "@types/html-encoding-sniffer": "3.0.2",
     "@willbooster/oxlint-config": "1.4.9",
-    "@willbooster/wb": "26.0.2",
-    "build-ts": "21.0.50",
+    "@willbooster/wb": "26.3.0",
+    "build-ts": "22.0.1",
     "oxlint": "1.99.0",
     "oxlint-tsgolint": "7.1.2000"
   },
