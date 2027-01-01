@@ -1,6 +1,6 @@
 import { type Args, defineCommand, type Positionals, runCli } from '@willbooster/args';
 
-import { checkAllProblems } from './checkAllProblems.js';
+import { checkAllProblems, type Shard } from './checkAllProblems.js';
 import { runSingleHarness } from './runSingleHarness.js';
 import { validateContest, validateCourse, validateProblems } from './validateLearningMaterial.js';
 
@@ -25,6 +25,28 @@ const judgeAll = defineCommand({
       multiple: true,
       placeholder: 'substring',
       description: 'Leave out the problems whose path contains one of the substrings',
+    },
+    changedSince: {
+      type: 'string',
+      placeholder: 'commit',
+      description:
+        'Judge only the problems changed since the commit, plus a sample when the runtimes or packages changed',
+    },
+    environmentPath: {
+      type: 'string',
+      multiple: true,
+      placeholder: 'glob',
+      description: 'Treat a change to these files, from the repository root, like a change of the runtimes',
+    },
+    sample: {
+      type: 'boolean',
+      description: 'Judge few problems that cover every answer file type, build tool and judge package',
+    },
+    shard: {
+      type: 'string',
+      placeholder: 'i/n',
+      parse: parseShard,
+      description: 'Judge only the i-th of n equal parts of the problems',
     },
     concurrency: {
       type: 'string',
@@ -114,6 +136,14 @@ async function runHarness(
 
 async function setExitCode(exitCode: Promise<number>): Promise<void> {
   process.exitCode = await exitCode;
+}
+
+function parseShard(value: string): Shard {
+  const [index, count, ...rest] = value.split('/').map(parsePositiveInteger);
+  if (index === undefined || count === undefined || rest.length > 0 || index > count) {
+    throw new Error('Expected i/n with 1 <= i <= n.');
+  }
+  return { index, count };
 }
 
 function parsePositiveInteger(value: string): number {

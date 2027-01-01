@@ -11,10 +11,18 @@ afterAll(async () => {
   await Promise.all(tempRoots.map((tempRoot) => fs.promises.rm(tempRoot, { recursive: true, force: true })));
 });
 
-function runCheck(rootDir: string): child_process.SpawnSyncReturns<string> {
+function runCheck(
+  rootDir: string,
+  args: string[] = [],
+  env: Record<string, string> = {}
+): child_process.SpawnSyncReturns<string> {
   // The synchronous spawn blocks Vitest's timers, so enforce the deadline on the child itself;
   // SIGTERM lets the CLI's signal handlers tear down harness process groups and temp copies.
-  return child_process.spawnSync('bun', ['run', cliPath, rootDir], { encoding: 'utf8', timeout: 110_000 });
+  return child_process.spawnSync('bun', ['run', cliPath, rootDir, ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, ...env },
+    timeout: 110_000,
+  });
 }
 
 async function copyProblemToTempRoot(): Promise<string> {
@@ -41,7 +49,7 @@ test('check judges model_answers and model_answers.fails of all problems', { tim
   if (result.stderr) console.error(result.stderr);
   expect(result.stdout).toContain('✓ a_plus_b_file model_answers/javascript');
   expect(result.stdout).toContain('✓ a_plus_b_file model_answers.fails/javascript_wa');
-  expect(result.stdout).toContain('2 passed, 0 failed (2 runs, 1 problems)');
+  expect(result.stdout).toContain('2 passed, 0 failed, 0 not judged (2 runs, 1 problems, ');
   expect(result.status).toBe(0);
 });
 
@@ -172,7 +180,8 @@ test('check skips a valid agent challenge and fails an invalid or unexplained on
 
   const validResult = runCheck(tempRoot);
 
-  expect(validResult.stdout).toContain('0 passed, 0 failed (0 runs, 1 problems, agent challenges skipped: 1)');
+  expect(validResult.stdout).toContain('- not judged: valid: an agent challenge');
+  expect(validResult.stdout).toContain('0 passed, 0 failed, 1 not judged (0 runs, 1 problems, ');
   expect(validResult.status).toBe(0);
 
   await writeAgentChallenge('invalid', 'post', true);
@@ -183,4 +192,79 @@ test('check skips a valid agent challenge and fails an invalid or unexplained on
   expect(invalidResult.stderr).toContain('✗ invalid: invalid agentChallenge');
   expect(invalidResult.stderr).toContain('✗ unexplained: no explanation found');
   expect(invalidResult.status).toBe(1);
+});
+
+test('check judges only what the commits since a base affect', { timeout: 120_000 }, async () => {
+  const repoDir = path.resolve(await copyProblemToTempRoot());
+  const rootDir = path.join(repoDir, 'courses');
+  const problemDirs = ['changed', 'deleted', 'manual', 'skipped', 'untouched'].map((name) => path.join(rootDir, name));
+  for (const problemDir of problemDirs) {
+    await fs.promises.cp(path.join(repoDir, 'a_plus_b_file'), problemDir, { recursive: true });
+  }
+  await fs.promises.rm(path.join(rootDir, 'manual', 'model_answers'), { recursive: true });
+  await fs.promises.writeFile(
+    path.join(rootDir, 'manual', 'problem.md'),
+    '---\nname: manual\nisManualScoringRequired: true\n---\n\nWrite a report.\n'
+  );
+  await fs.promises.rm(path.join(repoDir, 'a_plus_b_file'), { recursive: true });
+  await fs.promises.writeFile(path.join(repoDir, 'bun.lock'), '{}\n');
+  const git = (...args: string[]): string =>
+    child_process.execFileSync(
+      'git',
+      ['-c', 'user.name=test', '-c', 'user.email=test@example.com', '-c', 'core.hooksPath=/dev/null', ...args],
+      { cwd: repoDir, encoding: 'utf8' }
+    );
+  const commit = (): string => {
+    git('add', '.');
+    git('commit', '--quiet', '--message', 'test');
+    return git('rev-parse', 'HEAD').trim();
+  };
+  git('init', '--quiet');
+  const firstCommit = commit();
+
+  for (const name of ['changed', 'manual', 'skipped']) {
+    await fs.promises.appendFile(path.join(rootDir, name, 'problem.md'), '\nMore text.\n');
+  }
+  await fs.promises.rm(path.join(rootDir, 'deleted'), { recursive: true });
+  const problemCommit = commit();
+  const outputPath = path.join(repoDir, '..', `${path.basename(repoDir)}.output`);
+  tempRoots.push(outputPath);
+  const problemResult = runCheck(rootDir, ['--changed-since', firstCommit, '--skip', 'skipped'], {
+    GITHUB_OUTPUT: outputPath,
+  });
+  expect(problemResult.status, problemResult.stderr).toBe(0);
+  expect(problemResult.stdout).toContain('✓ changed model_answers/javascript');
+  expect(problemResult.stdout).toContain('- not judged: manual: ');
+  expect(problemResult.stdout).toContain('- not judged: skipped: ');
+  expect(problemResult.stdout).toContain('1 passed, 0 failed, 2 not judged (1 runs, ');
+  expect(await fs.promises.readFile(outputPath, 'utf8')).toBe('not-judged-count=2\n');
+
+  await fs.promises.writeFile(path.join(repoDir, 'README.md'), 'text\n');
+  const documentCommit = commit();
+  const documentResult = runCheck(rootDir, ['--changed-since', problemCommit]);
+  expect(documentResult.status, documentResult.stderr).toBe(0);
+  expect(documentResult.stdout).toContain('0 passed, 0 failed, 0 not judged (0 runs, ');
+
+  // The three judgeable problems are alike, so one of them represents the environment.
+  await fs.promises.writeFile(path.join(repoDir, 'bun.lock'), '{ }\n');
+  commit();
+  const environmentResult = runCheck(rootDir, ['--changed-since', documentCommit]);
+  expect(environmentResult.status, environmentResult.stderr).toBe(0);
+  expect(environmentResult.stdout).toContain('1 passed, 0 failed, 0 not judged (1 runs, ');
+
+  // Passing would hide that the affected problems are unknown.
+  expect(runCheck(rootDir, ['--changed-since', '1'.repeat(40)]).status).not.toBe(0);
+});
+
+test('check covers every problem once across the shards', { timeout: 120_000 }, async () => {
+  const tempRoot = await copyProblemToTempRoot();
+  for (const name of ['second', 'third']) {
+    await fs.promises.cp(path.join(tempRoot, 'a_plus_b_file'), path.join(tempRoot, name), { recursive: true });
+  }
+
+  const results = ['1/2', '2/2'].map((shard) => runCheck(tempRoot, ['--shard', shard, '--concurrency', '2']));
+
+  expect(results.map((result) => result.status)).toEqual([0, 0]);
+  const judged = results.flatMap((result) => [...result.stdout.matchAll(/✓ (\S+)/gu)].map((match) => match[1]));
+  expect(judged.toSorted()).toEqual(['a_plus_b_file', 'second', 'third']);
 });

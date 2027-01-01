@@ -239,6 +239,11 @@ bun x exercode-problem                # everything under the current directory
 bun x exercode-problem courses/foo    # everything under courses/foo
 bun x exercode-problem --only a_plus --skip gui_ --concurrency 2
 
+# Judge what a pull request affects, a sample, or one of seven equal parts.
+bun x exercode-problem courses --changed-since <base commit>
+bun x exercode-problem courses --sample
+bun x exercode-problem courses --shard 1/7
+
 # Judge one answer directory of the problem in the current directory.
 bun x exercode-problem judge model_answers/python
 bun x exercode-problem judge model_answers/python '{ "language": "python" }'
@@ -249,9 +254,15 @@ bun x exercode-problem debug model_answers/python '{ "stdin": "1 2" }'
 
 `judge` and `debug` run a custom `judge.ts` / `debug.ts` when the problem has one, and apply `stdioJudgePreset` / `stdioDebugPreset` otherwise, mirroring the Exercode server. The debug fallback applies only to standard problems: a problem with a custom `judge.ts` needs its own `debug.ts`, and `exercode-problem debug` fails with a message otherwise (the server likewise reports debug as unsupported there).
 
-The all-problem check judges serially by default because time limits are measured in wall-clock time; pass `--concurrency <n>` to parallelize when the checked problems are not timing-sensitive.
+The all-problem check judges serially by default because time limits are measured in wall-clock time; pass `--concurrency <n>` to parallelize when the checked problems are not timing-sensitive. Problems that start a server on the fixed port 59000 still run one after another.
 
-A problem whose frontmatter has `agentChallenge` is solved by the learner's AI agent calling an Exercode playground API, so it has no harness, test cases or templates: its explanation is required as Markdown under `model_answers/explanation/`. The all-problem check does not judge it, but fails it when its `agentChallenge` is invalid or the explanation is missing; `validate-problem` reports the details.
+`--changed-since <commit>` judges every problem with a file changed between the commit and HEAD. A problem depends on no other problem or shared file, because only a copy of its directory is judged. When the runtimes or packages changed (e.g. `package.json`, `bun.lock`, `mise.toml`, `pyproject.toml`, `uv.lock` or a workflow), it adds the sample; name further such files with `--environment-path <glob>`. Nothing is judged, successfully, when neither applies. The check fails when Git cannot find the commit, e.g. in a shallow clone.
+
+`--sample` judges few problems that together cover every answer file type with every package their judges import, every build tool, and every top-level directory.
+
+A problem that cannot be judged is listed as `not judged` with the reason and never counts as passed: it is scored by hand without a model answer, is an agent challenge, or is left out by `--skip`. The check still exits 0, so in GitHub Actions it also sets the step output `not-judged-count`.
+
+A problem whose frontmatter has `agentChallenge` is solved by the learner's AI agent calling an Exercode playground API, so it has no harness, test cases or templates: its explanation is required as Markdown under `model_answers/explanation/`. The all-problem check lists it as not judged, and fails it when its `agentChallenge` is invalid or the explanation is missing; `validate-problem` reports the details.
 
 A standard stdin/stdout problem must NOT commit a `judge.ts` or `debug.ts` that is identical to the default stdio harness: the absence of `judge.ts` marks the problem as standard, and committed copies would drift from the server's defaults. The CLI rejects such files; a file kept intentionally (e.g. to demonstrate the default harness) can add an explanatory comment to be treated as custom.
 
