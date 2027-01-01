@@ -86,8 +86,13 @@ test('check reports a model answer that fails a test case', { timeout: 120_000 }
     { recursive: true }
   );
 
-  const result = runCheck(tempRoot);
+  const summaryPath = path.join(tempRoot, 'summary.md');
+  const result = runCheck(tempRoot, [], { GITHUB_STEP_SUMMARY: summaryPath });
 
+  const summary = await fs.promises.readFile(summaryPath, 'utf8');
+  expect(summary).toContain('### ✗ a_plus_b_file model_answers/javascript_wa');
+  expect(summary).toContain('WRONG_ANSWER on test case');
+  expect(summary).toContain(`(cd ${problemDir} && bun x exercode-problem judge model_answers/javascript_wa)`);
   expect(result.stderr).toContain('WRONG_ANSWER on test case');
   expect(result.stdout).toContain('0 passed, 1 failed');
   expect(result.status).toBe(1);
@@ -251,6 +256,18 @@ test('check judges only what the commits since a base affect', { timeout: 120_00
   const environmentResult = runCheck(rootDir, ['--changed-since', documentCommit]);
   expect(environmentResult.status, environmentResult.stderr).toBe(0);
   expect(environmentResult.stdout).toContain('1 passed, 0 failed, 0 not judged (1 runs, ');
+
+  // A represented problem that can no longer be judged gives its place to another one.
+  const sampledName = /✓ (\S+)/u.exec(environmentResult.stdout)?.[1] ?? '';
+  await fs.promises.rm(path.join(rootDir, sampledName, 'model_answers'), { recursive: true });
+  await fs.promises.copyFile(path.join(rootDir, 'manual', 'problem.md'), path.join(rootDir, sampledName, 'problem.md'));
+  const unjudgeableCommit = commit();
+  await fs.promises.writeFile(path.join(repoDir, 'bun.lock'), '{}\n');
+  commit();
+  const replacedResult = runCheck(rootDir, ['--changed-since', unjudgeableCommit]);
+  expect(replacedResult.status, replacedResult.stderr).toBe(0);
+  expect(replacedResult.stdout).toContain('1 passed, 0 failed, 0 not judged (1 runs, ');
+  expect(replacedResult.stdout).not.toContain(`✓ ${sampledName} `);
 
   // Passing would hide that the affected problems are unknown.
   expect(runCheck(rootDir, ['--changed-since', '1'.repeat(40)]).status).not.toBe(0);

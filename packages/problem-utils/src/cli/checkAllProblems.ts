@@ -11,7 +11,7 @@ import { type HarnessProcessResult, runHarnessProcess } from '../helpers/runHarn
 import { copyProblemDirToTemporaryRoot, forciblyRemoveDirectory } from '../helpers/temporaryProblemDirCopy.js';
 import { agentChallengeSchema } from '../learningMaterial/schemas.js';
 import { DecisionCode } from '../types/decisionCode.js';
-import { TEST_CASE_RESULT_PREFIX, testCaseResultSchema } from '../types/testCaseResult.js';
+import { TEST_CASE_RESULT_PREFIX, type TestCaseResult, testCaseResultSchema } from '../types/testCaseResult.js';
 import { formatDefaultHarnessError, MISSING_TEST_CASES_ERROR } from './runSingleHarness.js';
 import {
   filterChangedProblems,
@@ -55,6 +55,14 @@ interface CheckRun {
   usesFixedPort: boolean;
 }
 
+interface CheckFailure {
+  /** The problem, followed by the answer when one was judged. */
+  label: string;
+  message: string;
+  run?: CheckRun;
+  outputs?: { expected: string | undefined; actual: string };
+}
+
 /**
  * Judge all model answers of all problems (directories containing `problem.md` or
  * `<id>.problem.md`) under a root directory: `model_answers/*` must be fully accepted and
@@ -81,19 +89,19 @@ export async function checkAllProblems(options: CheckOptions): Promise<number> {
     return 1;
   }
 
-  const failures: string[] = [];
+  const failures: CheckFailure[] = [];
   const runs: CheckRun[] = [];
   for (const { dir, relativeDir } of problems) {
     const plan = await planProblemCheck(dir);
     if (plan.type === 'notJudged') {
       notJudged.push(`${relativeDir}: ${plan.reason}`);
     } else if (plan.type === 'failure') {
-      failures.push(`${relativeDir}: ${plan.message}`);
+      failures.push({ label: relativeDir, message: plan.message });
     } else {
       runs.push(...plan.runs);
     }
   }
-  for (const failure of failures) console.error(`✗ ${failure}`);
+  for (const { label, message } of failures) console.error(`✗ ${label}: ${message}`);
   for (const line of notJudged) console.info(`- not judged: ${line}`);
   // Lets a workflow show these problems apart from the passing ones, which the exit code cannot tell.
   if (process.env.GITHUB_OUTPUT)
@@ -105,13 +113,13 @@ export async function checkAllProblems(options: CheckOptions): Promise<number> {
   const execute = async (run: CheckRun): Promise<void> => {
     const label = `${path.relative(rootDir, run.problemDir).replaceAll(path.sep, '/') || '.'} ${path.relative(run.problemDir, run.answerDir).replaceAll(path.sep, '/')}`;
     const runStartedAt = performance.now();
-    const failureDetail = await executeCheckRun(run, cliEntryPath);
-    if (failureDetail === undefined) {
+    const failure = await executeCheckRun(run, cliEntryPath);
+    if (failure === undefined) {
       passedCount++;
       console.info(`✓ ${label} (${formatSeconds(runStartedAt)})`);
     } else {
-      failures.push(`${label}: ${failureDetail}`);
-      console.error(`✗ ${label}: ${failureDetail}`);
+      failures.push({ label, run, ...failure });
+      console.error(`✗ ${label}: ${failure.message}`);
     }
   };
   const fixedPortRuns = runs.filter((run) => run.usesFixedPort);
@@ -122,10 +130,43 @@ export async function checkAllProblems(options: CheckOptions): Promise<number> {
     forEachConcurrently(fixedPortLaneCount === 0 ? [] : fixedPortRuns, 1, execute),
   ]);
 
-  console.info(
-    `\n${passedCount} passed, ${failures.length} failed, ${notJudged.length} not judged (${runs.length} runs, ${problems.length} problems, ${formatSeconds(startedAt)})`
-  );
+  const totals = `${passedCount} passed, ${failures.length} failed, ${notJudged.length} not judged (${runs.length} runs, ${problems.length} problems, ${formatSeconds(startedAt)})`;
+  console.info(`\n${totals}`);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    await fs.appendFile(process.env.GITHUB_STEP_SUMMARY, formatStepSummary(totals, failures, notJudged));
+  }
   return failures.length === 0 ? 0 : 1;
+}
+
+/** Tell the author of a problem in Markdown what failed and how to repeat it. */
+function formatStepSummary(totals: string, failures: readonly CheckFailure[], notJudged: readonly string[]): string {
+  const sections = [`## Judged problems\n\n${totals}`];
+  for (const { label, message, run, outputs } of failures) {
+    sections.push(`### ✗ ${label}`);
+    if (run) {
+      const expectation =
+        run.expectation === 'accepted' ? 'every test case is accepted' : 'at least one test case is rejected';
+      sections.push(`Expected: ${expectation}. Actual:`);
+    }
+    sections.push(formatCodeBlock(message));
+    if (outputs?.expected !== undefined) sections.push('Expected output:', formatCodeBlock(outputs.expected));
+    if (outputs) sections.push('Actual output:', formatCodeBlock(outputs.actual));
+    if (run) {
+      const problemDir = path.relative(process.cwd(), run.problemDir) || '.';
+      const command = `bun x exercode-problem judge ${path.relative(run.problemDir, run.answerDir)}`;
+      sections.push('Repeat it locally:', formatCodeBlock(`(cd ${problemDir} && ${command})`));
+    }
+  }
+  if (notJudged.length > 0) {
+    sections.push('### Not judged', notJudged.map((line) => `- ${line}`).join('\n'));
+  }
+  return `${sections.join('\n\n')}\n`;
+}
+
+function formatCodeBlock(text: string): string {
+  const longestBacktickRun = Math.max(2, ...[...text.matchAll(/`+/gu)].map((match) => match[0].length));
+  const fence = '`'.repeat(longestBacktickRun + 1);
+  return `${fence}\n${text.trimEnd()}\n${fence}`;
 }
 
 /** Apply the options that narrow the check, adding every affected problem that --skip leaves out to `notJudged`. */
@@ -260,16 +301,21 @@ async function planAgentChallengeCheck(problemDir: string, agentChallenge: unkno
  * The problem directory is copied to a temporary location first so that judging (e.g. build
  * artifacts in answer directories) never modifies the checked repository.
  */
-async function executeCheckRun(run: CheckRun, cliEntryPath: string): Promise<string | undefined> {
+async function executeCheckRun(
+  run: CheckRun,
+  cliEntryPath: string
+): Promise<Pick<CheckFailure, 'message' | 'outputs'> | undefined> {
   let tempRoot: string;
   let copiedProblemDir: string;
   try {
     ({ tempRoot, copiedProblemDir } = await copyProblemDirToTemporaryRoot(run.problemDir));
   } catch (error) {
-    return truncate(`failed to copy the problem directory to a temporary location: ${getErrorMessage(error)}`);
+    return {
+      message: truncate(`failed to copy the problem directory to a temporary location: ${getErrorMessage(error)}`),
+    };
   }
 
-  let harnessFailureDetail;
+  let failure: Pick<CheckFailure, 'message' | 'outputs'> | undefined;
   let removedTempRoot;
   try {
     const result = await runHarnessProcess(
@@ -282,25 +328,32 @@ async function executeCheckRun(run: CheckRun, cliEntryPath: string): Promise<str
         tempRoot,
       }
     );
-    harnessFailureDetail = summarizeHarnessFailure(run, result);
+    failure = await summarizeHarnessFailure(run, result);
   } catch (error) {
-    harnessFailureDetail = truncate(`harness execution failed: ${getErrorMessage(error)}`);
+    failure = { message: truncate(`harness execution failed: ${getErrorMessage(error)}`) };
   } finally {
     removedTempRoot = await forciblyRemoveDirectory(tempRoot);
   }
-  if (removedTempRoot) return harnessFailureDetail;
+  if (removedTempRoot) return failure;
   const removalFailureDetail = `failed to remove the temporary copy at ${tempRoot} (judged code may have left permission-locked files)`;
-  return harnessFailureDetail === undefined
-    ? removalFailureDetail
-    : truncate(`${harnessFailureDetail}; ${removalFailureDetail}`);
+  return failure === undefined
+    ? { message: removalFailureDetail }
+    : { ...failure, message: truncate(`${failure.message}; ${removalFailureDetail}`) };
 }
 
 /** Return why the harness run failed the check, or `undefined` when it passed. */
-function summarizeHarnessFailure(run: CheckRun, result: HarnessProcessResult): string | undefined {
+async function summarizeHarnessFailure(
+  run: CheckRun,
+  result: HarnessProcessResult
+): Promise<Pick<CheckFailure, 'message' | 'outputs'> | undefined> {
   const { stdout, stderr } = result;
-  if (result.failureReason !== undefined) return truncate(result.failureReason);
+  if (result.failureReason !== undefined) return { message: truncate(result.failureReason) };
   if (result.exitCode !== 0) {
-    return truncate(`harness exited with ${result.exitCode ?? 'a signal'}${stderr.trim() ? `: ${stderr.trim()}` : ''}`);
+    return {
+      message: truncate(
+        `harness exited with ${result.exitCode ?? 'a signal'}${stderr.trim() ? `: ${stderr.trim()}` : ''}`
+      ),
+    };
   }
 
   const resultLines = stdout.split(/\r?\n/).filter((line) => line.startsWith(TEST_CASE_RESULT_PREFIX));
@@ -312,23 +365,39 @@ function summarizeHarnessFailure(run: CheckRun, result: HarnessProcessResult): s
     } catch {
       parsedResult = undefined;
     }
-    if (!parsedResult?.success) return truncate(`malformed test case result line: ${line}`);
+    if (!parsedResult?.success) return { message: truncate(`malformed test case result line: ${line}`) };
     testCaseResults.push(parsedResult.data);
   }
-  if (testCaseResults.length === 0) return 'no test case results were printed';
+  if (testCaseResults.length === 0) return { message: 'no test case results were printed' };
 
   if (run.expectation === 'accepted') {
     const rejectedResult = testCaseResults.find((result) => result.decisionCode !== DecisionCode.ACCEPTED);
-    if (rejectedResult) {
-      return truncate(
-        `${decisionCodeNames.get(rejectedResult.decisionCode) ?? rejectedResult.decisionCode} on test case ${rejectedResult.testCaseId}${rejectedResult.stderr?.trim() ? `: ${rejectedResult.stderr.trim()}` : ''}`
-      );
-    }
-    return undefined;
+    return rejectedResult && describeRejection(run.problemDir, rejectedResult);
   }
   return testCaseResults.every((result) => result.decisionCode === DecisionCode.ACCEPTED)
-    ? 'expected at least one failing test case, but all test cases were accepted'
+    ? { message: 'expected at least one failing test case, but all test cases were accepted' }
     : undefined;
+}
+
+async function describeRejection(
+  problemDir: string,
+  result: TestCaseResult
+): Promise<Pick<CheckFailure, 'message' | 'outputs'>> {
+  const { decisionCode, feedbackMarkdown, stderr, stdout, testCaseId } = result;
+  const verdict = `${decisionCodeNames.get(decisionCode) ?? decisionCode} on test case ${testCaseId}`;
+  const details = [feedbackMarkdown, stderr].map((text) => text?.trim()).filter(Boolean);
+  const message = truncate([verdict, details.join('\n')].filter(Boolean).join(': '));
+  if (stdout === undefined) return { message };
+
+  const testCases = await readTestCases(path.join(problemDir, 'test_cases'));
+  const expectedOutput = testCases.find((testCase) => testCase.id === testCaseId)?.output;
+  return {
+    message,
+    outputs: {
+      expected: expectedOutput === undefined ? undefined : truncate(expectedOutput),
+      actual: truncate(stdout),
+    },
+  };
 }
 
 /** Find directories containing `problem.md` or `<id>.problem.md`, without descending into found problems. */

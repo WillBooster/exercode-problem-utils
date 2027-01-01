@@ -262,6 +262,8 @@ The all-problem check judges serially by default because time limits are measure
 
 A problem that cannot be judged is listed as `not judged` with the reason and never counts as passed: it is scored by hand without a model answer, is an agent challenge, or is left out by `--skip`. The check still exits 0, so in GitHub Actions it also sets the step output `not-judged-count`.
 
+In GitHub Actions, the step summary names each failed answer with its expected and actual outcome and the command that repeats it locally, and lists the problems that were not judged.
+
 A problem whose frontmatter has `agentChallenge` is solved by the learner's AI agent calling an Exercode playground API, so it has no harness, test cases or templates: its explanation is required as Markdown under `model_answers/explanation/`. The all-problem check lists it as not judged, and fails it when its `agentChallenge` is invalid or the explanation is missing; `validate-problem` reports the details.
 
 A standard stdin/stdout problem must NOT commit a `judge.ts` or `debug.ts` that is identical to the default stdio harness: the absence of `judge.ts` marks the problem as standard, and committed copies would drift from the server's defaults. The CLI rejects such files; a file kept intentionally (e.g. to demonstrate the default harness) can add an explanatory comment to be treated as custom.
