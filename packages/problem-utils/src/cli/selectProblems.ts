@@ -132,7 +132,7 @@ async function readFeatures({ dir, relativeDir }: Problem, runs: readonly Planne
 
   // The same language runs in different ways, e.g. Kotlin by the default judge and in an Android project.
   const hasJudge = runs.some(({ judge }) => judge === 'judge.ts');
-  const { packages } = await readJudgeImports(hasJudge ? [path.join(dir, 'judge.ts')] : []);
+  const packages = hasJudge ? await readJudgePackages(path.join(dir, 'judge.ts')) : new Set<string>();
   const judgePackages = packages.size > 0 ? packages : ['no package'];
   // A wrong answer is also rejected when its language no longer runs, so it cannot stand for an accepted one.
   for (const { answerDir, expectation, judge } of runs) {
@@ -160,24 +160,23 @@ async function listFileNames(dir: string): Promise<string[]> {
   return entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
 }
 
-/** Follow the imports of a judge through its local modules and the repository's own packages. */
-export async function readJudgeImports(
-  judgePaths: readonly string[]
-): Promise<{ modulePaths: Set<string>; packages: Set<string> }> {
-  const modulePaths = new Set(judgePaths);
+/** Returns the packages that a judge imports itself or through its local modules. */
+async function readJudgePackages(judgePath: string): Promise<Set<string>> {
+  const modulePaths = new Set([judgePath]);
   const packages = new Set<string>();
   // The loop also visits the modules added meanwhile.
   for (const modulePath of modulePaths) {
     for (const specifier of await readImportSpecifiers(modulePath)) {
-      if (!specifier.startsWith('.') && !specifier.startsWith('node:')) packages.add(specifier);
-      const importedPath = await resolveRepositoryModule(specifier, modulePath);
+      if (specifier.startsWith('node:')) continue;
+      const importedPath = specifier.startsWith('.') ? resolveScript(specifier, modulePath) : undefined;
       if (importedPath) modulePaths.add(importedPath);
+      else packages.add(specifier);
     }
   }
-  return { modulePaths, packages };
+  return packages;
 }
 
-async function readImportSpecifiers(modulePath: string): Promise<string[]> {
+export async function readImportSpecifiers(modulePath: string): Promise<string[]> {
   const source = await fs.readFile(modulePath, 'utf8');
   try {
     const transpiler = new Bun.Transpiler({ loader: modulePath.endsWith('x') ? 'tsx' : 'ts' });
@@ -188,16 +187,14 @@ async function readImportSpecifiers(modulePath: string): Promise<string[]> {
   }
 }
 
-/** Returns `undefined` for a built-in, external or missing module and for a file that is no script. */
-async function resolveRepositoryModule(specifier: string, importerPath: string): Promise<string | undefined> {
-  let importedPath: string;
+/** Returns `undefined` for a missing module and for a file that is no script. */
+function resolveScript(specifier: string, importerPath: string): string | undefined {
   try {
-    importedPath = await fs.realpath(Bun.resolveSync(specifier, path.dirname(importerPath)));
+    const importedPath = Bun.resolveSync(specifier, path.dirname(importerPath));
+    return /\.[cm]?[jt]sx?$/u.test(importedPath) ? importedPath : undefined;
   } catch {
     return undefined;
   }
-  const isExternal = importedPath.split(path.sep).includes('node_modules');
-  return !isExternal && /\.[cm]?[jt]sx?$/u.test(importedPath) ? importedPath : undefined;
 }
 
 /** Returns a path with forward slashes, as Git prints them, also for a directory that no longer exists. */

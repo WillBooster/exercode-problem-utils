@@ -31,7 +31,7 @@ import {
   type PlannedRun,
   type Problem,
   readChangedFilePaths,
-  readJudgeImports,
+  readImportSpecifiers,
   sampleProblems,
   wasDirectoryDeleted,
 } from './selectProblems.js';
@@ -41,7 +41,7 @@ const MAX_RUN_OUTPUT_BYTES = 64 * 1024 * 1024;
 const MAX_FAILURE_DETAIL_LENGTH = 1000;
 /** GitHub drops the whole summary of a step above 1 MiB. The rest is left for other commands of the step. */
 const MAX_STEP_SUMMARY_BYTES = 900_000;
-/** What a judge.ts or a module that it uses contains when it starts a server on the port that the Tomcat and Spring Boot presets share. */
+/** What a judge.ts contains when it starts a server on the port that the Tomcat and Spring Boot presets share. */
 const FIXED_PORT_MARKERS = ['problem-utils/presets/tomcat', 'problem-utils/presets/springBoot', '59000', '59_000'];
 
 // DecisionCode is a plain const object (not a TypeScript enum), so it has no reverse mapping.
@@ -285,7 +285,7 @@ async function planProblemCheck(problemDir: string): Promise<ProblemCheckPlan> {
     }
   }
 
-  const usesFixedPort = judgeSource !== undefined && (await startsServerOnFixedPort(problemDir));
+  const usesFixedPort = judgeSource !== undefined && (await mayUseFixedPort(problemDir, judgeSource));
   return {
     type: 'runs',
     runs: [
@@ -322,16 +322,19 @@ async function planAgentChallengeCheck(problemDir: string, agentChallenge: unkno
   return { type: 'failure', message: `invalid agentChallenge (see validate-problem): ${issues.join('; ')}` };
 }
 
-/** Searches every module that the judge may import or start, not only judge.ts: a needless match only costs time. */
-async function startsServerOnFixedPort(problemDir: string): Promise<boolean> {
-  const { modulePaths } = await readJudgeImports([path.join(problemDir, 'judge.ts')]);
+/**
+ * Any code that the judge takes from elsewhere counts as a server: finding out what it does would need to follow every
+ * way to load or start it, whereas a needless match only costs time.
+ */
+async function mayUseFixedPort(problemDir: string, judgeSource: string): Promise<boolean> {
+  if (FIXED_PORT_MARKERS.some((marker) => judgeSource.includes(marker))) return true;
+
+  const specifiers = await readImportSpecifiers(path.join(problemDir, 'judge.ts'));
+  if (specifiers.some((specifier) => !/^(?:node:|@exercode\/problem-utils)/u.test(specifier))) return true;
+
   for await (const filePath of new Bun.Glob('**/*.{js,jsx,cjs,mjs,ts,tsx,cts,mts}').scan(problemDir)) {
-    if (/^(?:model_answers[^/\\]*|node_modules|templates|test_cases)[/\\]/u.test(filePath)) continue;
-    modulePaths.add(path.join(problemDir, filePath));
-  }
-  for (const modulePath of modulePaths) {
-    const source = await fs.readFile(modulePath, 'utf8');
-    if (FIXED_PORT_MARKERS.some((marker) => source.includes(marker))) return true;
+    const isJudgeCode = !/^(?:model_answers[^/\\]*|node_modules|templates|test_cases)[/\\]/u.test(filePath);
+    if (isJudgeCode && filePath !== 'judge.ts' && filePath !== 'debug.ts') return true;
   }
   return false;
 }
