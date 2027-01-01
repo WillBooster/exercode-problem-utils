@@ -39,16 +39,12 @@ export interface Problem {
  * e.g. in a shallow clone without the base: no narrower set of problems would be safe to judge then.
  */
 export function readChangedFilePaths(rootDir: string, baseCommit: string): string[] {
+  const gitDir = findExistingAncestor(rootDir);
+  if (runGit(gitDir, ['config', '--type=bool', '--default=false', '--get', 'core.sparseCheckout']).trim() === 'true') {
+    throw new Error('A sparse checkout can lack changed problems. Check out the whole repository.');
+  }
   // --no-renames reports both the old and the new path of a moved file. --no-relative overrides the user's diff.relative.
-  return runGit(findExistingAncestor(rootDir), [
-    'diff',
-    '--name-only',
-    '--no-renames',
-    '--no-relative',
-    '-z',
-    `${baseCommit}...HEAD`,
-    '--',
-  ])
+  return runGit(gitDir, ['diff', '--name-only', '--no-renames', '--no-relative', '-z', `${baseCommit}...HEAD`, '--'])
     .split('\0')
     .filter(Boolean);
 }
@@ -78,7 +74,7 @@ export function isEnvironmentChanged(rootDir: string, changedFilePaths: readonly
   );
 }
 
-/** Whether commits since `baseCommit` removed a directory, unlike a misspelled one or one left out of a sparse checkout. */
+/** Whether commits since `baseCommit` removed a directory, unlike a misspelled one or one that is only missing on disk. */
 export function wasDirectoryDeleted(rootDir: string, baseCommit: string): boolean {
   if (existsSync(rootDir)) return false;
   const rootPath = readPathFromRepository(rootDir);

@@ -301,7 +301,11 @@ test('check judges only what the commits since a base affect', { timeout: 120_00
   expect(emptiedResult.status, emptiedResult.stderr).toBe(0);
   expect(emptiedResult.stdout).toContain('0 passed, 0 failed, 0 not judged (0 runs, ');
 
-  // A directory can be missing although HEAD has it, e.g. in a sparse checkout.
+  git('config', 'core.sparseCheckout', 'true');
+  expect(runCheck(rootDir, ['--changed-since', lastProblemsCommit]).status).not.toBe(0);
+  git('config', '--unset', 'core.sparseCheckout');
+
+  // A directory can be missing on disk although HEAD has it.
   await fs.promises.rename(rootDir, `${rootDir}.moved`);
   expect(runCheck(rootDir, ['--changed-since', lastProblemsCommit]).status).not.toBe(0);
   await fs.promises.rename(`${rootDir}.moved`, rootDir);
