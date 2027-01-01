@@ -183,8 +183,8 @@ function formatFailure({ label, message, run, outputs }: CheckFailure): string {
   if (run) {
     // Without the prefix, the shell reads a leading dash as an option and looks other names up in CDPATH.
     const problemDir = `./${path.relative(process.cwd(), run.problemDir)}`;
-    const command = `bun x exercode-problem judge ${quoteForShell(path.relative(run.problemDir, run.answerDir))}`;
-    sections.push('Repeat it locally:', toCodeBlock(`(cd ${quoteForShell(problemDir)} && ${command})`));
+    // `exercode-problem judge` would judge in the original directory, where files outside the problem exist.
+    sections.push('Repeat it locally:', toCodeBlock(`(cd ${quoteForShell(problemDir)} && bun x exercode-problem)`));
   }
   return `${sections.join('\n\n')}\n\n`;
 }
