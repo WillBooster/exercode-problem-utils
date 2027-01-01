@@ -256,11 +256,11 @@ bun x exercode-problem debug model_answers/python '{ "stdin": "1 2" }'
 
 The all-problem check judges serially by default because time limits are measured in wall-clock time; pass `--concurrency <n>` to parallelize when the checked problems are not timing-sensitive. Problems that start a server on the fixed port 59000 still run one after another.
 
-`--changed-since <commit>` judges every problem with a file changed between the commit and HEAD. A problem depends on no other problem or shared file, because only a copy of its directory is judged. When the runtimes or packages changed (e.g. `package.json`, `bun.lock`, `mise.toml`, `pyproject.toml`, `uv.lock` or a workflow), it adds the sample; name further such files with `--environment-path <glob>`. Nothing is judged, successfully, when neither applies. The check fails when Git cannot find the commit, e.g. in a shallow clone.
+`--changed-since <commit>` judges every problem with a file changed between the commit and HEAD. Only a copy of a problem's directory is judged, so besides those files it depends only on the runtimes and packages. When these changed (e.g. `package.json`, `bun.lock`, `mise.toml`, `pyproject.toml`, `uv.lock`, a workflow, or a package of the repository itself that is linked into `node_modules`), it adds the sample; name further such files with `--environment-path <glob>`. Nothing is judged, successfully, when neither applies. The check fails when Git cannot find the commit, e.g. in a shallow clone.
 
-`--sample` judges few problems that together cover every answer file type with every package their judges import, every build tool, and every top-level directory.
+`--sample` judges few problems that together cover every answer file type with every way to judge it (the default judge, code rules alone, or the packages that `judge.ts` and its local modules import), every build tool, and every top-level directory.
 
-A problem that cannot be judged is listed as `not judged` with the reason and never counts as passed: it is scored by hand without a model answer, is an agent challenge, or is left out by `--skip`. The check still exits 0, so in GitHub Actions it also sets the step output `not-judged-count`.
+A problem that cannot be judged is listed as `not judged` with the reason and never counts as passed: it is scored by hand without a model answer or without anything to judge it by, is an agent challenge, or is left out by `--skip`. The check still exits 0, so in GitHub Actions it also sets the step output `not-judged-count`.
 
 In GitHub Actions, the step summary names each failed answer with its expected and actual outcome and the command that repeats it locally, and lists the problems that were not judged.
 

@@ -29,6 +29,7 @@ const judgeAll = defineCommand({
     changedSince: {
       type: 'string',
       placeholder: 'commit',
+      parse: parseCommit,
       description:
         'Judge only the problems changed since the commit, plus a sample when the runtimes or packages changed',
     },
@@ -136,6 +137,12 @@ async function runHarness(
 
 async function setExitCode(exitCode: Promise<number>): Promise<void> {
   process.exitCode = await exitCode;
+}
+
+function parseCommit(value: string): string {
+  // Git reads an empty commit as HEAD, which would report a missing base as an unchanged course.
+  if (!value.trim()) throw new Error('Expected a commit.');
+  return value;
 }
 
 function parseShard(value: string): Shard {

@@ -21,7 +21,8 @@ function runCheck(
   // SIGTERM lets the CLI's signal handlers tear down harness process groups and temp copies.
   return child_process.spawnSync('bun', ['run', cliPath, rootDir, ...args], {
     encoding: 'utf8',
-    env: { ...process.env, ...env },
+    // The workflow run that executes these tests must not report the failures of their fixtures.
+    env: { ...process.env, GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '', ...env },
     timeout: 110_000,
   });
 }
@@ -251,10 +252,21 @@ test('check judges only what the commits since a base affect', { timeout: 120_00
   expect(documentResult.status, documentResult.stderr).toBe(0);
   expect(documentResult.stdout).toContain('0 passed, 0 failed, 0 not judged (0 runs, ');
 
+  // A problem imports the repository's own packages from their source.
+  await fs.promises.mkdir(path.join(repoDir, 'packages', 'helper'), { recursive: true });
+  await fs.promises.writeFile(path.join(repoDir, 'packages', 'helper', 'index.ts'), 'export {};\n');
+  await fs.promises.mkdir(path.join(repoDir, 'node_modules', '@course'), { recursive: true });
+  await fs.promises.symlink('../../packages/helper', path.join(repoDir, 'node_modules', '@course', 'helper'));
+  commit();
+  const packageResult = runCheck(rootDir, ['--changed-since', documentCommit]);
+  expect(packageResult.status, packageResult.stderr).toBe(0);
+  expect(packageResult.stdout).toContain('1 passed, 0 failed, 0 not judged (1 runs, ');
+  const packageCommit = git('rev-parse', 'HEAD').trim();
+
   // The three judgeable problems are alike, so one of them represents the environment.
   await fs.promises.writeFile(path.join(repoDir, 'bun.lock'), '{ }\n');
   commit();
-  const environmentResult = runCheck(rootDir, ['--changed-since', documentCommit]);
+  const environmentResult = runCheck(rootDir, ['--changed-since', packageCommit]);
   expect(environmentResult.status, environmentResult.stderr).toBe(0);
   expect(environmentResult.stdout).toContain('1 passed, 0 failed, 0 not judged (1 runs, ');
 
@@ -279,6 +291,7 @@ test('check judges only what the commits since a base affect', { timeout: 120_00
   expect(emptiedResult.stdout).toContain('0 passed, 0 failed, 0 not judged (0 runs, ');
 
   // Passing would hide that the affected problems are unknown.
+  expect(runCheck(rootDir, ['--changed-since', '']).status).not.toBe(0);
   expect(runCheck(rootDir, ['--changed-since', '1'.repeat(40)]).status).not.toBe(0);
 });
 
@@ -310,7 +323,7 @@ test(
     expect(sampleResult.stdout).toContain('1 passed, 0 failed, 0 not judged (1 runs, ');
     expect(skippedResult.status, skippedResult.stderr).toBe(0);
     expect(skippedResult.stdout).toContain('- not judged: a_plus_b_file: excluded by --skip');
-    expect(runCheck(tempRoot, ['--only', 'missing']).status).toBe(1);
+    expect(runCheck(tempRoot, ['--only', 'missing', '--shard', '1/2']).status).toBe(1);
   }
 );
 
@@ -348,4 +361,77 @@ test('check samples every executed language and no problem that cannot be judged
   const manualResult = runCheck(tempRoot, ['--sample']);
   expect(manualResult.status, manualResult.stderr).toBe(0);
   expect(manualResult.stdout).toContain('0 passed, 0 failed, 3 not judged (0 runs, ');
+});
+
+test('check samples every way to judge an answer', { timeout: 120_000 }, async () => {
+  const tempRoot = await copyProblemToTempRoot();
+  const problemDir = path.join(tempRoot, 'a_plus_b_file');
+  const copyProblem = async (name: string): Promise<string> => {
+    await fs.promises.cp(problemDir, path.join(tempRoot, name), { recursive: true });
+    return path.join(tempRoot, name);
+  };
+  // These come first by name, so that they would represent the answers that run in the other problems.
+  const staticDir = await copyProblem('a_code_rules');
+  await fs.promises.rm(path.join(staticDir, 'test_cases'), { recursive: true });
+  await fs.promises.writeFile(
+    path.join(staticDir, 'problem.md'),
+    '---\nname: rules\nforbiddenTextsInCode: [eval]\n---\n\nText.\n'
+  );
+  const localDir = await copyProblem('a_local_judge');
+  await fs.promises.writeFile(path.join(localDir, 'judge.ts'), "import './first.js';\n");
+  await fs.promises.writeFile(path.join(localDir, 'first.ts'), "import './second.js';\n");
+  await fs.promises.writeFile(path.join(localDir, 'second.ts'), 'process.exit(1);\n');
+  const wrapperDir = await copyProblem('wrapped_judge');
+  await fs.promises.writeFile(path.join(wrapperDir, 'judge.ts'), "import './first.js';\n");
+  await fs.promises.writeFile(path.join(wrapperDir, 'first.ts'), "import './second.js';\n");
+  await fs.promises.writeFile(path.join(wrapperDir, 'second.ts'), "import 'missing-package';\n");
+
+  const result = runCheck(tempRoot, ['--sample']);
+
+  const judged = [...`${result.stdout}${result.stderr}`.matchAll(/[✓✗] (\S+) model_answers/gu)].map(
+    (match) => match[1]
+  );
+  expect(judged.toSorted()).toEqual(['a_code_rules', 'a_local_judge', 'a_plus_b_file', 'wrapped_judge']);
+});
+
+test('check judges problems scored by hand only as far as something judges them', { timeout: 120_000 }, async () => {
+  const tempRoot = await copyProblemToTempRoot();
+  const acceptingDir = path.join(tempRoot, 'a_plus_b_file');
+  const frontMatter = '---\nname: manual\nisManualScoringRequired: true\n---\n\nText.\n';
+  await fs.promises.writeFile(path.join(acceptingDir, 'problem.md'), frontMatter);
+  const unjudgeableDir = path.join(tempRoot, 'without_cases');
+  await fs.promises.cp(acceptingDir, unjudgeableDir, { recursive: true });
+  await fs.promises.rm(path.join(unjudgeableDir, 'test_cases'), { recursive: true });
+  await fs.promises.rename(path.join(acceptingDir, 'model_answers'), path.join(acceptingDir, 'model_answers.fails'));
+
+  const result = runCheck(tempRoot);
+
+  expect(result.stdout).toContain('- not judged: without_cases: scored by hand and without test cases');
+  expect(result.stderr).toContain('✗ a_plus_b_file model_answers.fails/javascript: expected at least one failing');
+  expect(result.stdout).toContain('0 passed, 1 failed, 1 not judged (1 runs, ');
+});
+
+test('check summarizes only the output that the judge expected', { timeout: 120_000 }, async () => {
+  const tempRoot = await copyProblemToTempRoot();
+  const silentDir = path.join(tempRoot, 'silent');
+  await fs.promises.mkdir(path.join(silentDir, 'model_answers', 'javascript'), { recursive: true });
+  await fs.promises.mkdir(path.join(silentDir, 'test_cases'));
+  await fs.promises.writeFile(path.join(silentDir, 'problem.md'), '---\nname: silent\n---\n\nText.\n');
+  await fs.promises.writeFile(path.join(silentDir, 'model_answers', 'javascript', 'main.js'), '');
+  await fs.promises.writeFile(path.join(silentDir, 'test_cases', '1.out'), 'silent expectation\n');
+  const customDir = path.join(tempRoot, 'custom');
+  await fs.promises.cp(silentDir, customDir, { recursive: true });
+  await fs.promises.writeFile(path.join(customDir, 'test_cases', '1.out'), 'unused expectation\n');
+  await fs.promises.writeFile(
+    path.join(customDir, 'judge.ts'),
+    `console.log('TEST_CASE_RESULT ' + JSON.stringify({ testCaseId: '1', decisionCode: 4000, stdout: 'custom output' }));\n`
+  );
+  const summaryPath = path.join(tempRoot, 'summary.md');
+
+  runCheck(tempRoot, [], { GITHUB_STEP_SUMMARY: summaryPath });
+
+  const summary = await fs.promises.readFile(summaryPath, 'utf8');
+  expect(summary).toContain('silent expectation');
+  expect(summary).toContain('custom output');
+  expect(summary).not.toContain('unused expectation');
 });

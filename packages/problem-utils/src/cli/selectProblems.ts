@@ -1,23 +1,22 @@
 import child_process from 'node:child_process';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import { hasErrorCode } from '@willbooster/shared-lib';
-
 import { findEntryPointFile } from '../helpers/findEntryPointFile.js';
 import { findModelAnswerDirs } from '../helpers/findModelAnswerDirs.js';
+import { readTestCases } from '../helpers/readTestCases.js';
 
-/**
- * Files at the repository root that decide which runtimes and packages every problem is judged with. A problem reads no
- * other file outside its own directory, because only a copy of that directory is judged.
- */
+/** Files at the repository root that decide which runtimes and packages every problem is judged with. */
 const ENVIRONMENT_PATH_GLOBS = [
   '.github/workflows/**',
+  '.mise.toml',
   '.python-version',
   '.tool-versions',
   'bun.lock',
   'bun.lockb',
   'bunfig.toml',
+  'mise.lock',
   'mise.toml',
   'package-lock.json',
   'package.json',
@@ -61,24 +60,74 @@ export function filterChangedProblems(
   problems: readonly Problem[],
   changedFilePaths: readonly string[]
 ): Problem[] {
-  const rootPrefix = runGit(rootDir, ['rev-parse', '--show-prefix']).trim();
+  const rootPath = readPathFromRepository(rootDir);
   return problems.filter(({ relativeDir }) => {
-    const prefix = relativeDir === '.' ? rootPrefix : `${rootPrefix}${relativeDir}/`;
-    return changedFilePaths.some((filePath) => filePath.startsWith(prefix));
+    const problemDir = path.join(rootPath, relativeDir);
+    return changedFilePaths.some((filePath) => isInside(filePath, problemDir));
   });
 }
 
-export function isEnvironmentChanged(
+/** Only a copy of a problem's directory is judged, so it reads no other files than these and linked packages. */
+export async function isEnvironmentChanged(
+  rootDir: string,
+  problems: readonly Problem[],
   changedFilePaths: readonly string[],
   additionalGlobs: readonly string[] = []
-): boolean {
+): Promise<boolean> {
   const globs = [...ENVIRONMENT_PATH_GLOBS, ...additionalGlobs].map((pattern) => new Bun.Glob(pattern));
-  return changedFilePaths.some((filePath) => globs.some((glob) => glob.match(filePath)));
+  if (changedFilePaths.some((filePath) => globs.some((glob) => glob.match(filePath)))) return true;
+  if (changedFilePaths.length === 0) return false;
+
+  const repositoryDir = runGit(rootDir, ['rev-parse', '--show-toplevel']).replace(/\n$/u, '');
+  const rootPath = readPathFromRepository(rootDir);
+  const problemDirs = problems.map(({ relativeDir }) => path.join(rootPath, relativeDir));
+  const packageDirs = await findLinkedPackageDirs(repositoryDir, problemDirs);
+  return changedFilePaths.some(
+    (filePath) =>
+      packageDirs.some((dir) => isInside(filePath, dir)) && !problemDirs.some((dir) => isInside(filePath, dir))
+  );
+}
+
+/** Find the repository's own packages that problems can import, as paths from the repository root. */
+async function findLinkedPackageDirs(repositoryDir: string, problemDirs: readonly string[]): Promise<string[]> {
+  const importingDirs = new Set<string>();
+  for (let dir of problemDirs) {
+    while (!importingDirs.has(dir)) {
+      importingDirs.add(dir);
+      dir = path.dirname(dir);
+    }
+  }
+  const packageDirs = new Set<string>();
+  // The loop also visits the packages added meanwhile, which can import further ones.
+  for (const dir of importingDirs) {
+    for (const packagePath of await listPackagePaths(path.join(repositoryDir, dir, 'node_modules'))) {
+      const packageDir = path.relative(repositoryDir, await fs.realpath(packagePath));
+      if (packageDir.split(path.sep).some((name) => name === 'node_modules' || name === '..')) continue;
+      packageDirs.add(packageDir);
+      importingDirs.add(packageDir);
+    }
+  }
+  return [...packageDirs];
+}
+
+async function listPackagePaths(nodeModulesDir: string): Promise<string[]> {
+  if (!existsSync(nodeModulesDir)) return [];
+  const names = await fs.readdir(nodeModulesDir);
+  const scopedPaths = await Promise.all(
+    names.map(async (name) => {
+      const packagePath = path.join(nodeModulesDir, name);
+      if (!name.startsWith('@')) return packagePath;
+      const scopedNames = await fs.readdir(packagePath);
+      return scopedNames.map((scopedName) => path.join(packagePath, scopedName));
+    })
+  );
+  // A link of a removed package leads nowhere.
+  return scopedPaths.flat().filter((packagePath) => existsSync(packagePath));
 }
 
 /**
- * Choose few problems that together cover every answer file type with every package its judges import, every build tool,
- * and every top-level directory. The same problems always yield the same sample.
+ * Choose few problems that together cover every answer file type with every way to judge it, every build tool, and
+ * every top-level directory. The same problems always yield the same sample.
  */
 export async function sampleProblems(problems: readonly Problem[]): Promise<Problem[]> {
   const candidates = await Promise.all(
@@ -115,9 +164,12 @@ async function readFeatures({ dir, relativeDir }: Problem): Promise<string[]> {
 
   // The same language runs in different ways, e.g. Kotlin by the default judge and in an Android project.
   const judgePackages = await readJudgePackages(path.join(dir, 'judge.ts'));
+  // Without test cases, the default judge only checks the text of an answer.
+  const testCases = await readTestCases(path.join(dir, 'test_cases'));
+  const defaultJudge = testCases.length > 0 ? 'the default judge' : 'static analysis';
   for (const answerDir of await findModelAnswerDirs(dir)) {
     const extension = path.extname((await findEntryPointFile(answerDir)) ?? '');
-    for (const judgePackage of judgePackages ?? ['default']) features.add(`run ${extension} by ${judgePackage}`);
+    for (const judgePackage of judgePackages ?? [defaultJudge]) features.add(`run ${extension} by ${judgePackage}`);
   }
   // A custom judge may run any file of an answer, whereas the default one runs only the entry point.
   for (const extension of judgePackages ? fileExtensions : []) {
@@ -128,21 +180,38 @@ async function readFeatures({ dir, relativeDir }: Problem): Promise<string[]> {
 
 /** Returns `undefined` for a problem without a judge of its own. */
 async function readJudgePackages(judgePath: string): Promise<string[] | undefined> {
-  const source = await fs.readFile(judgePath, 'utf8').catch((error: unknown) => {
-    if (hasErrorCode(error, 'ENOENT')) return;
-    throw error;
-  });
-  if (source === undefined) return undefined;
-  try {
-    const packages = new Bun.Transpiler({ loader: 'ts' })
-      .scanImports(source)
-      .map((item) => item.path)
-      .filter((specifier) => !specifier.startsWith('.') && !specifier.startsWith('node:'));
-    return packages.length > 0 ? packages : ['no package'];
-  } catch {
-    // Judging the problem reports the syntax error under its name.
-    return ['unknown'];
+  if (!existsSync(judgePath)) return undefined;
+  const packages = new Set<string>();
+  const modulePaths = new Set([judgePath]);
+  // The loop also visits the modules added meanwhile.
+  for (const modulePath of modulePaths) {
+    try {
+      const imports = new Bun.Transpiler({ loader: modulePath.endsWith('x') ? 'tsx' : 'ts' }).scanImports(
+        await fs.readFile(modulePath, 'utf8')
+      );
+      for (const { path: specifier } of imports) {
+        if (specifier.startsWith('node:')) continue;
+        if (!specifier.startsWith('.')) {
+          packages.add(specifier);
+          continue;
+        }
+        const importedPath = Bun.resolveSync(specifier, path.dirname(modulePath));
+        if (/\.[cm]?[jt]sx?$/u.test(importedPath)) modulePaths.add(importedPath);
+      }
+    } catch {
+      // Judging the problem reports the syntax error or the missing module under its name.
+      packages.add('unknown');
+    }
   }
+  return packages.size > 0 ? [...packages] : ['no package'];
+}
+
+function readPathFromRepository(rootDir: string): string {
+  return runGit(rootDir, ['rev-parse', '--show-prefix']).replace(/\n$/u, '') || '.';
+}
+
+function isInside(filePath: string, dir: string): boolean {
+  return dir === '.' || filePath.startsWith(`${dir.replace(/\/$/u, '')}/`);
 }
 
 function runGit(cwd: string, args: string[]): string {

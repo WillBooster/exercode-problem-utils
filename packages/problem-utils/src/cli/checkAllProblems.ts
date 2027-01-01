@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import {
+  createConcurrencyLimiter,
   forEachConcurrently,
   getErrorMessage,
   hasErrorCode,
@@ -11,7 +12,11 @@ import {
 
 import { findDefaultStdioHarnessFiles } from '../helpers/defaultStdioHarness.js';
 import { findFailingModelAnswerDirs, findModelAnswerDirs } from '../helpers/findModelAnswerDirs.js';
-import { judgesWithoutTestCases, readProblemMarkdownFrontMatter } from '../helpers/readProblemMarkdownFrontMatter.js';
+import {
+  hasStaticAnalysisRules,
+  judgesWithoutTestCases,
+  readProblemMarkdownFrontMatter,
+} from '../helpers/readProblemMarkdownFrontMatter.js';
 import { readTestCases } from '../helpers/readTestCases.js';
 import { type HarnessProcessResult, runHarnessProcess } from '../helpers/runHarnessProcess.js';
 import { copyProblemDirToTemporaryRoot, forciblyRemoveDirectory } from '../helpers/temporaryProblemDirCopy.js';
@@ -59,6 +64,7 @@ interface CheckRun {
   /** Whether all test cases must be accepted (`model_answers`) or at least one must fail (`model_answers.fails`). */
   expectation: 'accepted' | 'rejected';
   usesFixedPort: boolean;
+  usesDefaultJudge: boolean;
 }
 
 interface CheckFailure {
@@ -66,7 +72,7 @@ interface CheckFailure {
   label: string;
   message: string;
   run?: CheckRun;
-  outputs?: { expected: string | undefined; actual: string };
+  outputs?: { expected?: string; actual: string };
 }
 
 /**
@@ -89,12 +95,15 @@ export async function checkAllProblems(options: CheckOptions): Promise<number> {
     return 1;
   }
 
-  const notJudged: string[] = [];
-  const problems = await selectProblems(rootDir, allProblems, options, notJudged);
-  if (problems.length === 0 && notJudged.length === 0 && options.changedSince === undefined && !options.shard) {
+  const isIncluded = ({ relativeDir }: Problem): boolean =>
+    options.only?.some((substring) => relativeDir.includes(substring)) ?? true;
+  if (allProblems.length > 0 && !allProblems.some(isIncluded)) {
     console.error(`--only matches none of the ${allProblems.length} problem directories under ${rootDir}.`);
     return 1;
   }
+
+  const notJudged: string[] = [];
+  const problems = await selectProblems(rootDir, allProblems.filter(isIncluded), options, notJudged);
 
   const failures: CheckFailure[] = [];
   const runs: CheckRun[] = [];
@@ -131,10 +140,10 @@ export async function checkAllProblems(options: CheckOptions): Promise<number> {
   };
   const fixedPortRuns = runs.filter((run) => run.usesFixedPort);
   const otherRuns = runs.filter((run) => !run.usesFixedPort);
-  const fixedPortLaneCount = options.concurrency > 1 && fixedPortRuns.length > 0 ? 1 : 0;
+  const limit = createConcurrencyLimiter(options.concurrency);
   await Promise.all([
-    forEachConcurrently(fixedPortLaneCount === 0 ? runs : otherRuns, options.concurrency - fixedPortLaneCount, execute),
-    forEachConcurrently(fixedPortLaneCount === 0 ? [] : fixedPortRuns, 1, execute),
+    forEachConcurrently(fixedPortRuns, 1, (run) => limit(() => execute(run))),
+    forEachConcurrently(otherRuns, options.concurrency, (run) => limit(() => execute(run))),
   ]);
 
   const totals = `${passedCount} passed, ${failures.length} failed, ${notJudged.length} not judged (${runs.length} runs, ${problems.length} problems, ${formatSeconds(startedAt)})`;
@@ -173,15 +182,12 @@ function formatStepSummary(totals: string, failures: readonly CheckFailure[], no
 /** Apply the options that narrow the check, adding every affected problem that --skip leaves out to `notJudged`. */
 async function selectProblems(
   rootDir: string,
-  allProblems: readonly Problem[],
+  candidates: readonly Problem[],
   options: CheckOptions,
   notJudged: string[]
 ): Promise<Problem[]> {
   const isSkipped = ({ relativeDir }: Problem): boolean =>
     options.skip?.some((substring) => relativeDir.includes(substring)) ?? false;
-  const candidates = allProblems.filter(
-    ({ relativeDir }) => !options.only || options.only.some((substring) => relativeDir.includes(substring))
-  );
 
   let selected = candidates;
   if (options.changedSince !== undefined || options.sample) {
@@ -189,7 +195,8 @@ async function selectProblems(
       options.changedSince === undefined ? [] : readChangedFilePaths(rootDir, options.changedSince);
     // --sample alone also works outside a Git working tree.
     const changed = changedFilePaths.length === 0 ? [] : filterChangedProblems(rootDir, candidates, changedFilePaths);
-    const needsSample = options.sample || isEnvironmentChanged(changedFilePaths, options.environmentPath);
+    const needsSample =
+      options.sample || (await isEnvironmentChanged(rootDir, candidates, changedFilePaths, options.environmentPath));
     const sample = needsSample
       ? await sampleJudgeableProblems(
           candidates.filter((problem) => !isSkipped(problem)),
@@ -242,11 +249,13 @@ async function planProblemCheck(problemDir: string): Promise<ProblemCheckPlan> {
     return { type: 'failure', message: formatDefaultHarnessError(defaultHarnessFileNames) };
   }
 
+  const isManual = 'frontMatter' in frontMatterResult && frontMatterResult.frontMatter.isManualScoringRequired;
   const modelAnswerDirs = await findModelAnswerDirs(problemDir);
-  if (modelAnswerDirs.length === 0) {
-    if ('frontMatter' in frontMatterResult && frontMatterResult.frontMatter.isManualScoringRequired) {
-      return { type: 'notJudged', reason: 'scored by hand and without a model answer' };
-    }
+  const failingModelAnswerDirs = await findFailingModelAnswerDirs(problemDir);
+  if (isManual && modelAnswerDirs.length === 0 && failingModelAnswerDirs.length === 0) {
+    return { type: 'notJudged', reason: 'scored by hand and without a model answer' };
+  }
+  if (!isManual && modelAnswerDirs.length === 0) {
     return { type: 'failure', message: 'no model answers found under model_answers/' };
   }
 
@@ -266,11 +275,14 @@ async function planProblemCheck(problemDir: string): Promise<ProblemCheckPlan> {
       if (!judgesWithoutTestCases(frontMatterResult.frontMatter)) {
         return { type: 'failure', message: MISSING_TEST_CASES_ERROR };
       }
+      if (!hasStaticAnalysisRules(frontMatterResult.frontMatter)) {
+        return { type: 'notJudged', reason: 'scored by hand and without test cases or code rules' };
+      }
     }
   }
 
-  const failingModelAnswerDirs = await findFailingModelAnswerDirs(problemDir);
-  const usesFixedPort = judgeSource !== undefined && (await startsServerOnFixedPort(problemDir));
+  const usesDefaultJudge = judgeSource === undefined;
+  const usesFixedPort = !usesDefaultJudge && (await startsServerOnFixedPort(problemDir));
   return {
     type: 'runs',
     runs: [
@@ -279,12 +291,14 @@ async function planProblemCheck(problemDir: string): Promise<ProblemCheckPlan> {
         answerDir,
         expectation: 'accepted',
         usesFixedPort,
+        usesDefaultJudge,
       })),
       ...failingModelAnswerDirs.map((answerDir): CheckRun => ({
         problemDir,
         answerDir,
         expectation: 'rejected',
         usesFixedPort,
+        usesDefaultJudge,
       })),
     ],
   };
@@ -305,11 +319,6 @@ async function planAgentChallengeCheck(problemDir: string, agentChallenge: unkno
   return { type: 'failure', message: `invalid agentChallenge (see validate-problem): ${issues.join('; ')}` };
 }
 
-/**
- * Run one answer directory through the problem's harness and return a failure detail, if any.
- * The problem directory is copied to a temporary location first so that judging (e.g. build
- * artifacts in answer directories) never modifies the checked repository.
- */
 /** Searches every module that the judge may import, not only judge.ts: a needless match only costs time. */
 async function startsServerOnFixedPort(problemDir: string): Promise<boolean> {
   for await (const filePath of new Bun.Glob('**/*.{js,mjs,mts,ts}').scan(problemDir)) {
@@ -320,6 +329,11 @@ async function startsServerOnFixedPort(problemDir: string): Promise<boolean> {
   return false;
 }
 
+/**
+ * Run one answer directory through the problem's harness and return a failure detail, if any.
+ * The problem directory is copied to a temporary location first so that judging (e.g. build
+ * artifacts in answer directories) never modifies the checked repository.
+ */
 async function executeCheckRun(
   run: CheckRun,
   cliEntryPath: string
@@ -391,7 +405,7 @@ async function summarizeHarnessFailure(
 
   if (run.expectation === 'accepted') {
     const rejectedResult = testCaseResults.find((result) => result.decisionCode !== DecisionCode.ACCEPTED);
-    return rejectedResult && describeRejection(run.problemDir, rejectedResult);
+    return rejectedResult && describeRejection(run, rejectedResult);
   }
   return testCaseResults.every((result) => result.decisionCode === DecisionCode.ACCEPTED)
     ? { message: 'expected at least one failing test case, but all test cases were accepted' }
@@ -399,24 +413,20 @@ async function summarizeHarnessFailure(
 }
 
 async function describeRejection(
-  problemDir: string,
+  { problemDir, usesDefaultJudge }: CheckRun,
   result: TestCaseResult
 ): Promise<Pick<CheckFailure, 'message' | 'outputs'>> {
   const { decisionCode, feedbackMarkdown, stderr, stdout, testCaseId } = result;
   const verdict = `${decisionCodeNames.get(decisionCode) ?? decisionCode} on test case ${testCaseId}`;
   const details = [feedbackMarkdown, stderr].map((text) => text?.trim()).filter(Boolean);
   const message = truncate([verdict, details.join('\n')].filter(Boolean).join(': '));
-  if (stdout === undefined) return { message };
 
-  const testCases = await readTestCases(path.join(problemDir, 'test_cases'));
-  const expectedOutput = testCases.find((testCase) => testCase.id === testCaseId)?.output;
-  return {
-    message,
-    outputs: {
-      expected: expectedOutput === undefined ? undefined : truncate(expectedOutput),
-      actual: truncate(stdout),
-    },
-  };
+  // A custom judge may expect something else than the files in test_cases/.
+  const testCases = usesDefaultJudge ? await readTestCases(path.join(problemDir, 'test_cases')) : [];
+  const expected = testCases.find((testCase) => testCase.id === testCaseId)?.output;
+  if (expected === undefined)
+    return stdout === undefined ? { message } : { message, outputs: { actual: truncate(stdout) } };
+  return { message, outputs: { expected: truncate(expected), actual: truncate(stdout ?? '') } };
 }
 
 /** Find directories containing `problem.md` or `<id>.problem.md`, without descending into found problems. */
