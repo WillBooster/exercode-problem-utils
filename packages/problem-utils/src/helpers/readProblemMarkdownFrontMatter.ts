@@ -10,8 +10,11 @@ import { problemMarkdownFrontMatterSchema } from '../types/problem.js';
  * judge the submitted code, and manual scoring intentionally accepts every submission.
  */
 export function judgesWithoutTestCases(frontMatter: ProblemMarkdownFrontMatter): boolean {
+  return frontMatter.isManualScoringRequired === true || hasStaticAnalysisRules(frontMatter);
+}
+
+export function hasStaticAnalysisRules(frontMatter: ProblemMarkdownFrontMatter): boolean {
   return (
-    frontMatter.isManualScoringRequired === true ||
     (frontMatter.requiredRegExpsInCode?.length ?? 0) > 0 ||
     (frontMatter.forbiddenRegExpsInCode?.length ?? 0) > 0 ||
     (frontMatter.forbiddenTextsInCode?.length ?? 0) > 0 ||
