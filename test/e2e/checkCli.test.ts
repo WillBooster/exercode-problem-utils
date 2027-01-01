@@ -246,6 +246,9 @@ test('check judges only what the commits since a base affect', { timeout: 120_00
   expect(problemResult.stdout).toContain('1 passed, 0 failed, 2 not judged (1 runs, ');
   expect(await fs.promises.readFile(outputPath, 'utf8')).toBe('not-judged-count=2\n');
 
+  const manualResult = runCheck(rootDir, ['--sample', '--only', 'manual', '--changed-since', firstCommit]);
+  expect(manualResult.stdout).toContain('0 passed, 0 failed, 1 not judged (0 runs, ');
+
   await fs.promises.writeFile(path.join(repoDir, 'README.md'), 'text\n');
   const documentCommit = commit();
   const documentResult = runCheck(rootDir, ['--changed-since', problemCommit]);
@@ -386,12 +389,22 @@ test('check samples every way to judge an answer', { timeout: 120_000 }, async (
   await fs.promises.writeFile(path.join(wrapperDir, 'first.ts'), "import './second.js';\n");
   await fs.promises.writeFile(path.join(wrapperDir, 'second.ts'), "import 'missing-package';\n");
 
+  const wrongDir = await copyProblem('wrong_answer');
+  await fs.promises.mkdir(path.join(wrongDir, 'model_answers.fails', 'python'), { recursive: true });
+  await fs.promises.writeFile(path.join(wrongDir, 'model_answers.fails', 'python', 'main.py'), 'raise SystemExit(1)\n');
+
   const result = runCheck(tempRoot, ['--sample']);
 
-  const judged = [...`${result.stdout}${result.stderr}`.matchAll(/[✓✗] (\S+) model_answers/gu)].map(
+  const judged = [...`${result.stdout}${result.stderr}`.matchAll(/[✓✗] (\S+ model_answers[\w./]*)/gu)].map(
     (match) => match[1]
   );
-  expect(judged.toSorted()).toEqual(['a_code_rules', 'a_local_judge', 'a_plus_b_file', 'wrapped_judge']);
+  expect(judged.toSorted()).toEqual([
+    'a_code_rules model_answers/javascript',
+    'a_local_judge model_answers/javascript',
+    'wrapped_judge model_answers/javascript',
+    'wrong_answer model_answers.fails/python',
+    'wrong_answer model_answers/javascript',
+  ]);
 });
 
 test('check judges problems scored by hand only as far as something judges them', { timeout: 120_000 }, async () => {

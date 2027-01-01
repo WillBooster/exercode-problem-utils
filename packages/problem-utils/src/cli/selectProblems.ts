@@ -4,7 +4,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import { findEntryPointFile } from '../helpers/findEntryPointFile.js';
-import { findModelAnswerDirs } from '../helpers/findModelAnswerDirs.js';
+import {
+  FAILING_MODEL_ANSWERS_DIRNAME,
+  findFailingModelAnswerDirs,
+  findModelAnswerDirs,
+  MODEL_ANSWERS_DIRNAME,
+} from '../helpers/findModelAnswerDirs.js';
 import { readTestCases } from '../helpers/readTestCases.js';
 
 /** Files at the repository root that decide which runtimes and packages every problem is judged with. */
@@ -158,8 +163,9 @@ async function readFeatures({ dir, relativeDir }: Problem): Promise<string[]> {
   for (const entry of await fs.readdir(dir, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;
     if (BUILD_MANIFEST_FILE_NAMES.has(entry.name)) features.add(`build ${entry.name}`);
-    const filePath = path.relative(dir, path.join(entry.parentPath, entry.name));
-    if (filePath.startsWith(`model_answers${path.sep}`)) fileExtensions.add(path.extname(entry.name));
+    const [answersDirName = ''] = path.relative(dir, entry.parentPath).split(path.sep);
+    if ([MODEL_ANSWERS_DIRNAME, FAILING_MODEL_ANSWERS_DIRNAME].includes(answersDirName))
+      fileExtensions.add(path.extname(entry.name));
   }
 
   // The same language runs in different ways, e.g. Kotlin by the default judge and in an Android project.
@@ -167,7 +173,7 @@ async function readFeatures({ dir, relativeDir }: Problem): Promise<string[]> {
   // Without test cases, the default judge only checks the text of an answer.
   const testCases = await readTestCases(path.join(dir, 'test_cases'));
   const defaultJudge = testCases.length > 0 ? 'the default judge' : 'static analysis';
-  for (const answerDir of await findModelAnswerDirs(dir)) {
+  for (const answerDir of [...(await findModelAnswerDirs(dir)), ...(await findFailingModelAnswerDirs(dir))]) {
     const extension = path.extname((await findEntryPointFile(answerDir)) ?? '');
     for (const judgePackage of judgePackages ?? [defaultJudge]) features.add(`run ${extension} by ${judgePackage}`);
   }

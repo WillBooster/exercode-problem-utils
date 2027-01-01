@@ -197,13 +197,10 @@ async function selectProblems(
     const changed = changedFilePaths.length === 0 ? [] : filterChangedProblems(rootDir, candidates, changedFilePaths);
     const needsSample =
       options.sample || (await isEnvironmentChanged(rootDir, candidates, changedFilePaths, options.environmentPath));
-    const sample = needsSample
-      ? await sampleJudgeableProblems(
-          candidates.filter((problem) => !isSkipped(problem)),
-          // An update of the environment affects no problem that cannot be judged.
-          options.sample ? notJudged : []
-        )
-      : [];
+    const sampleable = needsSample ? candidates.filter((problem) => !isSkipped(problem)) : [];
+    const judgeable = await filterJudgeableProblems(sampleable);
+    // An update of the environment affects no problem that cannot be judged, but an explicit sample must not be empty.
+    const sample = judgeable.length === 0 && options.sample ? sampleable : await sampleProblems(judgeable);
     console.info(`Selected ${changed.length} changed problems and a sample of ${sample.length} problems.`);
     const affected = new Set([...changed, ...sample]);
     selected = candidates.filter((problem) => affected.has(problem));
@@ -216,16 +213,13 @@ async function selectProblems(
 }
 
 /** Problems that fail before they are judged stay in, since an update of the runtimes or packages can cause that. */
-async function sampleJudgeableProblems(problems: readonly Problem[], notJudged: string[]): Promise<Problem[]> {
+async function filterJudgeableProblems(problems: readonly Problem[]): Promise<Problem[]> {
   const judgeable = [];
-  const unjudgeable = [];
   for (const problem of problems) {
     const plan = await planProblemCheck(problem.dir);
-    if (plan.type === 'notJudged') unjudgeable.push(`${problem.relativeDir}: ${plan.reason}`);
-    else judgeable.push(problem);
+    if (plan.type !== 'notJudged') judgeable.push(problem);
   }
-  if (judgeable.length === 0) notJudged.push(...unjudgeable);
-  return sampleProblems(judgeable);
+  return judgeable;
 }
 
 type ProblemCheckPlan =
