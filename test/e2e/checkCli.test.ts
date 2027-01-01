@@ -256,11 +256,20 @@ test('check judges only what the commits since a base affect', { timeout: 120_00
   expect(documentResult.status, documentResult.stderr).toBe(0);
   expect(documentResult.stdout).toContain('0 passed, 0 failed, 0 not judged (0 runs, ');
 
+  // A problem that the check leaves out is no part of the environment.
+  await fs.promises.appendFile(path.join(rootDir, 'changed', 'model_answers', 'javascript', 'main.mjs'), '\n');
+  const otherCommit = commit();
+  for (const args of [[rootDir, '--only', 'untouched'], [path.join(rootDir, 'untouched')]]) {
+    const otherResult = runCheck(args[0] ?? '', [...args.slice(1), '--changed-since', documentCommit]);
+    expect(otherResult.status, otherResult.stderr).toBe(0);
+    expect(otherResult.stdout).toContain('Selected 0 changed problems and a sample of 0 problems.');
+  }
+
   // Files outside the problems may belong to the environment, wherever they are.
   await fs.promises.mkdir(path.join(repoDir, '.config'));
   await fs.promises.writeFile(path.join(repoDir, '.config', 'mise.toml'), '');
   commit();
-  const configurationResult = runCheck(rootDir, ['--changed-since', documentCommit]);
+  const configurationResult = runCheck(rootDir, ['--changed-since', otherCommit]);
   expect(configurationResult.status, configurationResult.stderr).toBe(0);
   expect(configurationResult.stdout).toContain('1 passed, 0 failed, 0 not judged (1 runs, ');
   const configurationCommit = git('rev-parse', 'HEAD').trim();
@@ -291,6 +300,11 @@ test('check judges only what the commits since a base affect', { timeout: 120_00
   const emptiedResult = runCheck(rootDir, ['--changed-since', lastProblemsCommit]);
   expect(emptiedResult.status, emptiedResult.stderr).toBe(0);
   expect(emptiedResult.stdout).toContain('0 passed, 0 failed, 0 not judged (0 runs, ');
+
+  // A directory can be missing although HEAD has it, e.g. in a sparse checkout.
+  await fs.promises.rename(rootDir, `${rootDir}.moved`);
+  expect(runCheck(rootDir, ['--changed-since', lastProblemsCommit]).status).not.toBe(0);
+  await fs.promises.rename(`${rootDir}.moved`, rootDir);
 
   const emptiedCommit = git('rev-parse', 'HEAD').trim();
   await fs.promises.rm(rootDir, { recursive: true });
@@ -418,6 +432,7 @@ test('check samples every way to judge an answer', { timeout: 120_000 }, async (
     'wrong_answer model_answers/javascript',
     'zz_python model_answers/python',
   ]);
+  expect(runCheck(tempRoot, ['--sample', '--skip', 'zz_python']).stdout).toContain('- not judged: zz_python: excluded');
 });
 
 test('check judges problems scored by hand only as far as something judges them', { timeout: 120_000 }, async () => {

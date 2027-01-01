@@ -61,33 +61,35 @@ export function filterChangedProblems(
 ): Problem[] {
   const rootPath = readPathFromRepository(rootDir);
   return problems.filter(({ relativeDir }) => {
-    const problemDir = path.join(rootPath, relativeDir);
+    const problemDir = path.posix.join(rootPath, relativeDir);
     return changedFilePaths.some((filePath) => isInside(filePath, problemDir));
   });
 }
 
-export function isEnvironmentChanged(
-  rootDir: string,
-  problems: readonly Problem[],
-  changedFilePaths: readonly string[]
-): boolean {
-  const rootPath = readPathFromRepository(rootDir);
-  const problemDirs = [
-    ...problems.map(({ relativeDir }) => path.join(rootPath, relativeDir)),
-    // The directories of moved and deleted problems no longer exist.
-    ...changedFilePaths.filter((filePath) => isProblemMarkdown(path.basename(filePath))).map(path.dirname),
-  ];
+/** Every problem of the repository counts as a problem here, also one that this check leaves out. */
+export function isEnvironmentChanged(rootDir: string, changedFilePaths: readonly string[]): boolean {
+  // The changed paths add the directories of moved and deleted problems.
+  const problemDirs = [...listCommittedFilePaths(rootDir), ...changedFilePaths]
+    .filter((filePath) => isProblemMarkdown(path.posix.basename(filePath)))
+    .map((filePath) => path.posix.dirname(filePath));
   return changedFilePaths.some(
     (filePath) =>
       !HARMLESS_PATH_GLOBS.some((glob) => glob.match(filePath)) && !problemDirs.some((dir) => isInside(filePath, dir))
   );
 }
 
-/** Whether a directory that no longer exists had a file at `baseCommit`, unlike a misspelled one. */
+/** Whether commits since `baseCommit` removed a directory, unlike a misspelled one or one left out of a sparse checkout. */
 export function wasDirectoryDeleted(rootDir: string, baseCommit: string): boolean {
   if (existsSync(rootDir)) return false;
   const rootPath = readPathFromRepository(rootDir);
-  return readChangedFilePaths(rootDir, baseCommit).some((filePath) => isInside(filePath, rootPath));
+  const isInRoot = (filePath: string): boolean => isInside(filePath, rootPath);
+  return readChangedFilePaths(rootDir, baseCommit).some(isInRoot) && !listCommittedFilePaths(rootDir).some(isInRoot);
+}
+
+function listCommittedFilePaths(rootDir: string): string[] {
+  return runGit(findExistingAncestor(rootDir), ['ls-tree', '-r', '--full-tree', '--name-only', '-z', 'HEAD'])
+    .split('\0')
+    .filter(Boolean);
 }
 
 export function isProblemMarkdown(fileName: string): boolean {
@@ -198,11 +200,11 @@ async function resolveRepositoryModule(specifier: string, importerPath: string):
   return !isExternal && /\.[cm]?[jt]sx?$/u.test(importedPath) ? importedPath : undefined;
 }
 
-/** Also works for a directory that no longer exists. */
+/** Returns a path with forward slashes, as Git prints them, also for a directory that no longer exists. */
 function readPathFromRepository(rootDir: string): string {
   const existingDir = findExistingAncestor(rootDir);
   const prefix = runGit(existingDir, ['rev-parse', '--show-prefix']).replace(/\n$/u, '');
-  return path.join(prefix, path.relative(existingDir, rootDir));
+  return path.posix.join(prefix, path.relative(existingDir, rootDir).replaceAll(path.sep, '/'));
 }
 
 function findExistingAncestor(dir: string): string {

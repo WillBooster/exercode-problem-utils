@@ -206,11 +206,11 @@ async function selectProblems(
     // --sample alone also works outside a Git working tree.
     const changed = changedFilePaths.length === 0 ? [] : filterChangedProblems(rootDir, candidates, changedFilePaths);
     const needsSample =
-      options.sample || (changedFilePaths.length > 0 && isEnvironmentChanged(rootDir, candidates, changedFilePaths));
+      options.sample || (changedFilePaths.length > 0 && isEnvironmentChanged(rootDir, changedFilePaths));
     let sample = needsSample ? await sampleJudgeableProblems(candidates.filter((problem) => !isSkipped(problem))) : [];
-    // An update of the environment affects no problem that cannot be judged, but an explicit sample names them.
-    if (options.sample && sample.length === 0) sample = [...candidates];
     console.info(`Selected ${changed.length} changed problems and a sample of ${sample.length} problems.`);
+    // An explicit sample also names what it cannot represent, which an update of the environment does not affect.
+    if (options.sample) sample = sample.length > 0 ? [...sample, ...candidates.filter(isSkipped)] : [...candidates];
     const affected = new Set([...changed, ...sample]);
     selected = candidates.filter((problem) => affected.has(problem));
   }
