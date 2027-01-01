@@ -77,15 +77,16 @@ export async function checkAllProblems(options: CheckOptions): Promise<number> {
     // Normalize to forward slashes so --only / --skip substrings like courses/foo match on Windows.
     relativeDir: (path.relative(rootDir, dir) || '.').replaceAll(path.sep, '/'),
   }));
-  if (allProblems.length === 0) {
+  // A commit may delete the last problem.
+  if (allProblems.length === 0 && options.changedSince === undefined) {
     console.error(`No problem directories (containing problem.md or <id>.problem.md) found under ${rootDir}.`);
     return 1;
   }
 
   const notJudged: string[] = [];
   const problems = await selectProblems(rootDir, allProblems, options, notJudged);
-  if (problems.length === 0 && options.changedSince === undefined && !options.shard) {
-    console.error(`All ${allProblems.length} problem directories under ${rootDir} were excluded by --only/--skip.`);
+  if (problems.length === 0 && notJudged.length === 0 && options.changedSince === undefined && !options.shard) {
+    console.error(`--only matches none of the ${allProblems.length} problem directories under ${rootDir}.`);
     return 1;
   }
 
@@ -186,7 +187,8 @@ async function selectProblems(
   if (options.changedSince !== undefined || options.sample) {
     const changedFilePaths =
       options.changedSince === undefined ? [] : readChangedFilePaths(rootDir, options.changedSince);
-    const changed = filterChangedProblems(rootDir, candidates, changedFilePaths);
+    // --sample alone also works outside a Git working tree.
+    const changed = changedFilePaths.length === 0 ? [] : filterChangedProblems(rootDir, candidates, changedFilePaths);
     const needsSample = options.sample || isEnvironmentChanged(changedFilePaths, options.environmentPath);
     const sample = needsSample
       ? await sampleJudgeableProblems(candidates.filter((problem) => !isSkipped(problem)))

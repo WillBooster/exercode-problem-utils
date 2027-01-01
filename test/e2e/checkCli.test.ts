@@ -1,5 +1,6 @@
 import child_process from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 import { afterAll, expect, test } from 'vitest';
@@ -269,6 +270,14 @@ test('check judges only what the commits since a base affect', { timeout: 120_00
   expect(replacedResult.stdout).toContain('1 passed, 0 failed, 0 not judged (1 runs, ');
   expect(replacedResult.stdout).not.toContain(`✓ ${sampledName} `);
 
+  const lastProblemsCommit = git('rev-parse', 'HEAD').trim();
+  for (const problemDir of problemDirs) await fs.promises.rm(problemDir, { recursive: true, force: true });
+  await fs.promises.writeFile(path.join(rootDir, 'course.yaml'), 'name: test\n');
+  commit();
+  const emptiedResult = runCheck(rootDir, ['--changed-since', lastProblemsCommit]);
+  expect(emptiedResult.status, emptiedResult.stderr).toBe(0);
+  expect(emptiedResult.stdout).toContain('0 passed, 0 failed, 0 not judged (0 runs, ');
+
   // Passing would hide that the affected problems are unknown.
   expect(runCheck(rootDir, ['--changed-since', '1'.repeat(40)]).status).not.toBe(0);
 });
@@ -285,3 +294,22 @@ test('check covers every problem once across the shards', { timeout: 120_000 }, 
   const judged = results.flatMap((result) => [...result.stdout.matchAll(/✓ (\S+)/gu)].map((match) => match[1]));
   expect(judged.toSorted()).toEqual(['a_plus_b_file', 'second', 'third']);
 });
+
+test(
+  'check samples outside a Git working tree and names the problems that --skip leaves out',
+  { timeout: 120_000 },
+  async () => {
+    const tempRoot = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'check_'));
+    tempRoots.push(tempRoot);
+    await fs.promises.cp('example/a_plus_b_file', path.join(tempRoot, 'a_plus_b_file'), { recursive: true });
+
+    const sampleResult = runCheck(tempRoot, ['--sample']);
+    const skippedResult = runCheck(tempRoot, ['--skip', 'a_plus_b_file']);
+
+    expect(sampleResult.status, sampleResult.stderr).toBe(0);
+    expect(sampleResult.stdout).toContain('1 passed, 0 failed, 0 not judged (1 runs, ');
+    expect(skippedResult.status, skippedResult.stderr).toBe(0);
+    expect(skippedResult.stdout).toContain('- not judged: a_plus_b_file: excluded by --skip');
+    expect(runCheck(tempRoot, ['--only', 'missing']).status).toBe(1);
+  }
+);
