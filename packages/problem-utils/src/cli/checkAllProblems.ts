@@ -315,7 +315,7 @@ async function planAgentChallengeCheck(problemDir: string, agentChallenge: unkno
 
 /** Searches every module that the judge may import, not only judge.ts: a needless match only costs time. */
 async function startsServerOnFixedPort(problemDir: string): Promise<boolean> {
-  for await (const filePath of new Bun.Glob('**/*.{js,mjs,mts,ts}').scan(problemDir)) {
+  for await (const filePath of new Bun.Glob('**/*.{js,jsx,cjs,mjs,ts,tsx,cts,mts}').scan(problemDir)) {
     if (/^(?:model_answers[^/\\]*|node_modules|templates|test_cases)[/\\]/u.test(filePath)) continue;
     const source = await fs.readFile(path.join(problemDir, filePath), 'utf8');
     if (FIXED_PORT_MARKERS.some((marker) => source.includes(marker))) return true;
