@@ -1,7 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import { forEachConcurrently, getErrorMessage, hasErrorCode } from '@willbooster/shared-lib';
+import {
+  forEachConcurrently,
+  getErrorMessage,
+  hasErrorCode,
+  quoteForShell,
+  toCodeBlock,
+} from '@willbooster/shared-lib';
 
 import { findDefaultStdioHarnessFiles } from '../helpers/defaultStdioHarness.js';
 import { findFailingModelAnswerDirs, findModelAnswerDirs } from '../helpers/findModelAnswerDirs.js';
@@ -24,7 +30,7 @@ import {
 const RUN_TIMEOUT_MS = 600_000;
 const MAX_RUN_OUTPUT_BYTES = 64 * 1024 * 1024;
 const MAX_FAILURE_DETAIL_LENGTH = 1000;
-/** What a judge.ts contains when it starts a server on the port that the Tomcat and Spring Boot presets share. */
+/** What a judge.ts or a module beside it contains when it starts a server on the port that the Tomcat and Spring Boot presets share. */
 const FIXED_PORT_MARKERS = ['problem-utils/presets/tomcat', 'problem-utils/presets/springBoot', '59000', '59_000'];
 
 // DecisionCode is a plain const object (not a TypeScript enum), so it has no reverse mapping.
@@ -149,25 +155,19 @@ function formatStepSummary(totals: string, failures: readonly CheckFailure[], no
         run.expectation === 'accepted' ? 'every test case is accepted' : 'at least one test case is rejected';
       sections.push(`Expected: ${expectation}. Actual:`);
     }
-    sections.push(formatCodeBlock(message));
-    if (outputs?.expected !== undefined) sections.push('Expected output:', formatCodeBlock(outputs.expected));
-    if (outputs) sections.push('Actual output:', formatCodeBlock(outputs.actual));
+    sections.push(toCodeBlock(message));
+    if (outputs?.expected !== undefined) sections.push('Expected output:', toCodeBlock(outputs.expected));
+    if (outputs) sections.push('Actual output:', toCodeBlock(outputs.actual));
     if (run) {
       const problemDir = path.relative(process.cwd(), run.problemDir) || '.';
-      const command = `bun x exercode-problem judge ${path.relative(run.problemDir, run.answerDir)}`;
-      sections.push('Repeat it locally:', formatCodeBlock(`(cd ${problemDir} && ${command})`));
+      const command = `bun x exercode-problem judge ${quoteForShell(path.relative(run.problemDir, run.answerDir))}`;
+      sections.push('Repeat it locally:', toCodeBlock(`(cd ${quoteForShell(problemDir)} && ${command})`));
     }
   }
   if (notJudged.length > 0) {
     sections.push('### Not judged', notJudged.map((line) => `- ${line}`).join('\n'));
   }
   return `${sections.join('\n\n')}\n`;
-}
-
-function formatCodeBlock(text: string): string {
-  const longestBacktickRun = Math.max(2, ...[...text.matchAll(/`+/gu)].map((match) => match[0].length));
-  const fence = '`'.repeat(longestBacktickRun + 1);
-  return `${fence}\n${text.trimEnd()}\n${fence}`;
 }
 
 /** Apply the options that narrow the check, adding every affected problem that --skip leaves out to `notJudged`. */
@@ -191,7 +191,11 @@ async function selectProblems(
     const changed = changedFilePaths.length === 0 ? [] : filterChangedProblems(rootDir, candidates, changedFilePaths);
     const needsSample = options.sample || isEnvironmentChanged(changedFilePaths, options.environmentPath);
     const sample = needsSample
-      ? await sampleJudgeableProblems(candidates.filter((problem) => !isSkipped(problem)))
+      ? await sampleJudgeableProblems(
+          candidates.filter((problem) => !isSkipped(problem)),
+          // An update of the environment affects no problem that cannot be judged.
+          options.sample ? notJudged : []
+        )
       : [];
     console.info(`Selected ${changed.length} changed problems and a sample of ${sample.length} problems.`);
     const affected = new Set([...changed, ...sample]);
@@ -205,12 +209,15 @@ async function selectProblems(
 }
 
 /** Problems that fail before they are judged stay in, since an update of the runtimes or packages can cause that. */
-async function sampleJudgeableProblems(problems: readonly Problem[]): Promise<Problem[]> {
+async function sampleJudgeableProblems(problems: readonly Problem[], notJudged: string[]): Promise<Problem[]> {
   const judgeable = [];
+  const unjudgeable = [];
   for (const problem of problems) {
     const plan = await planProblemCheck(problem.dir);
-    if (plan.type !== 'notJudged') judgeable.push(problem);
+    if (plan.type === 'notJudged') unjudgeable.push(`${problem.relativeDir}: ${plan.reason}`);
+    else judgeable.push(problem);
   }
+  if (judgeable.length === 0) notJudged.push(...unjudgeable);
   return sampleProblems(judgeable);
 }
 
@@ -263,7 +270,7 @@ async function planProblemCheck(problemDir: string): Promise<ProblemCheckPlan> {
   }
 
   const failingModelAnswerDirs = await findFailingModelAnswerDirs(problemDir);
-  const usesFixedPort = FIXED_PORT_MARKERS.some((marker) => judgeSource?.includes(marker));
+  const usesFixedPort = judgeSource !== undefined && (await startsServerOnFixedPort(problemDir));
   return {
     type: 'runs',
     runs: [
@@ -303,6 +310,16 @@ async function planAgentChallengeCheck(problemDir: string, agentChallenge: unkno
  * The problem directory is copied to a temporary location first so that judging (e.g. build
  * artifacts in answer directories) never modifies the checked repository.
  */
+/** Searches every module that the judge may import, not only judge.ts: a needless match only costs time. */
+async function startsServerOnFixedPort(problemDir: string): Promise<boolean> {
+  for await (const filePath of new Bun.Glob('**/*.{js,mjs,mts,ts}').scan(problemDir)) {
+    if (/^(?:model_answers[^/\\]*|node_modules|templates|test_cases)[/\\]/u.test(filePath)) continue;
+    const source = await fs.readFile(path.join(problemDir, filePath), 'utf8');
+    if (FIXED_PORT_MARKERS.some((marker) => source.includes(marker))) return true;
+  }
+  return false;
+}
+
 async function executeCheckRun(
   run: CheckRun,
   cliEntryPath: string

@@ -313,3 +313,39 @@ test(
     expect(runCheck(tempRoot, ['--only', 'missing']).status).toBe(1);
   }
 );
+
+test('check samples every executed language and no problem that cannot be judged', { timeout: 120_000 }, async () => {
+  const tempRoot = await copyProblemToTempRoot();
+  const problemDir = path.join(tempRoot, 'a_plus_b_file');
+  const pythonDir = path.join(tempRoot, 'python');
+  await fs.promises.cp(problemDir, pythonDir, { recursive: true });
+  await fs.promises.rm(path.join(pythonDir, 'model_answers'), { recursive: true });
+  await fs.promises.mkdir(path.join(pythonDir, 'model_answers', 'python'), { recursive: true });
+  await fs.promises.writeFile(path.join(pythonDir, 'model_answers', 'python', 'main.py'), 'raise SystemExit(1)\n');
+  // A file that an answer only carries does not run its language.
+  await fs.promises.writeFile(path.join(problemDir, 'model_answers', 'javascript', 'fixture.py'), '');
+  const malformedDir = path.join(tempRoot, 'malformed judge');
+  await fs.promises.cp(problemDir, malformedDir, { recursive: true });
+  await fs.promises.writeFile(path.join(malformedDir, 'judge.ts'), 'import {;\n');
+  const summaryPath = path.join(tempRoot, 'summary.md');
+
+  const result = runCheck(tempRoot, ['--sample'], { GITHUB_STEP_SUMMARY: summaryPath });
+
+  expect(result.stdout).toContain('✓ a_plus_b_file model_answers/javascript');
+  expect(result.stderr).toContain('✗ python model_answers/python');
+  expect(result.stderr).toContain('✗ malformed judge model_answers/javascript');
+  const command = /\(cd .*malformed.*\)/u.exec(await fs.promises.readFile(summaryPath, 'utf8'))?.[0] ?? '';
+  const repeated = child_process.spawnSync('bash', ['-c', command.replace(/&& .*/u, '&& ls judge.ts)')], {
+    encoding: 'utf8',
+  });
+  expect(repeated.stdout.trim()).toBe('judge.ts');
+
+  for (const dir of [problemDir, pythonDir, malformedDir]) {
+    await fs.promises.rm(path.join(dir, 'model_answers'), { recursive: true });
+    await fs.promises.writeFile(path.join(dir, 'problem.md'), '---\nname: m\nisManualScoringRequired: true\n---\n');
+    await fs.promises.rm(path.join(dir, 'judge.ts'), { force: true });
+  }
+  const manualResult = runCheck(tempRoot, ['--sample']);
+  expect(manualResult.status, manualResult.stderr).toBe(0);
+  expect(manualResult.stdout).toContain('0 passed, 0 failed, 3 not judged (0 runs, ');
+});

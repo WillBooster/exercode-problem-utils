@@ -2,6 +2,11 @@ import child_process from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
+import { hasErrorCode } from '@willbooster/shared-lib';
+
+import { findEntryPointFile } from '../helpers/findEntryPointFile.js';
+import { findModelAnswerDirs } from '../helpers/findModelAnswerDirs.js';
+
 /**
  * Files at the repository root that decide which runtimes and packages every problem is judged with. A problem reads no
  * other file outside its own directory, because only a copy of that directory is judged.
@@ -11,12 +16,16 @@ const ENVIRONMENT_PATH_GLOBS = [
   '.python-version',
   '.tool-versions',
   'bun.lock',
+  'bun.lockb',
   'bunfig.toml',
   'mise.toml',
+  'package-lock.json',
   'package.json',
   'patches/**',
+  'pnpm-lock.yaml',
   'pyproject.toml',
   'uv.lock',
+  'yarn.lock',
 ];
 
 const BUILD_MANIFEST_FILE_NAMES = new Set([
@@ -40,8 +49,8 @@ export interface Problem {
  * e.g. in a shallow clone without the base: no narrower set of problems would be safe to judge then.
  */
 export function readChangedFilePaths(rootDir: string, baseCommit: string): string[] {
-  // --no-renames reports both the old and the new path of a moved file.
-  return runGit(rootDir, ['diff', '--name-only', '--no-renames', '-z', `${baseCommit}...HEAD`, '--'])
+  // --no-renames reports both the old and the new path of a moved file. --no-relative overrides the user's diff.relative.
+  return runGit(rootDir, ['diff', '--name-only', '--no-renames', '--no-relative', '-z', `${baseCommit}...HEAD`, '--'])
     .split('\0')
     .filter(Boolean);
 }
@@ -96,27 +105,44 @@ async function readFeatures({ dir, relativeDir }: Problem): Promise<string[]> {
   const [topDirName, ...rest] = relativeDir.split('/');
   if (rest.length > 0) features.add(`directory ${topDirName}`);
 
-  const answerExtensions = new Set<string>();
-  const judgePackages = new Set<string>();
+  const fileExtensions = new Set<string>();
   for (const entry of await fs.readdir(dir, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;
-    const filePath = path.relative(dir, path.join(entry.parentPath, entry.name));
     if (BUILD_MANIFEST_FILE_NAMES.has(entry.name)) features.add(`build ${entry.name}`);
-    if (filePath.startsWith(`model_answers${path.sep}`)) answerExtensions.add(path.extname(entry.name));
-    if (filePath === 'judge.ts') {
-      const imports = new Bun.Transpiler({ loader: 'ts' }).scanImports(await fs.readFile(path.join(dir, filePath)));
-      for (const { path: specifier } of imports) {
-        if (!specifier.startsWith('.') && !specifier.startsWith('node:')) judgePackages.add(specifier);
-      }
-    }
+    const filePath = path.relative(dir, path.join(entry.parentPath, entry.name));
+    if (filePath.startsWith(`model_answers${path.sep}`)) fileExtensions.add(path.extname(entry.name));
   }
+
   // The same language runs in different ways, e.g. Kotlin by the default judge and in an Android project.
-  for (const extension of answerExtensions) {
-    for (const judgePackage of judgePackages.size > 0 ? judgePackages : ['default']) {
-      features.add(`answer ${extension} judged by ${judgePackage}`);
-    }
+  const judgePackages = await readJudgePackages(path.join(dir, 'judge.ts'));
+  for (const answerDir of await findModelAnswerDirs(dir)) {
+    const extension = path.extname((await findEntryPointFile(answerDir)) ?? '');
+    for (const judgePackage of judgePackages ?? ['default']) features.add(`run ${extension} by ${judgePackage}`);
+  }
+  // A custom judge may run any file of an answer, whereas the default one runs only the entry point.
+  for (const extension of judgePackages ? fileExtensions : []) {
+    for (const judgePackage of judgePackages ?? []) features.add(`answer ${extension} judged by ${judgePackage}`);
   }
   return [...features];
+}
+
+/** Returns `undefined` for a problem without a judge of its own. */
+async function readJudgePackages(judgePath: string): Promise<string[] | undefined> {
+  const source = await fs.readFile(judgePath, 'utf8').catch((error: unknown) => {
+    if (hasErrorCode(error, 'ENOENT')) return;
+    throw error;
+  });
+  if (source === undefined) return undefined;
+  try {
+    const packages = new Bun.Transpiler({ loader: 'ts' })
+      .scanImports(source)
+      .map((item) => item.path)
+      .filter((specifier) => !specifier.startsWith('.') && !specifier.startsWith('node:'));
+    return packages.length > 0 ? packages : ['no package'];
+  } catch {
+    // Judging the problem reports the syntax error under its name.
+    return ['unknown'];
+  }
 }
 
 function runGit(cwd: string, args: string[]): string {
