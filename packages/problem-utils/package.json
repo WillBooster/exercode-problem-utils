@@ -59,7 +59,7 @@
   },
   "dependencies": {
     "@willbooster/shared-lib": "12.4.1",
-    "@willbooster/yaml": "1.0.2",
+    "@willbooster/yaml": "1.2.3",
     "zod": "4.6.7"
   },
   "devDependencies": {

@@ -55,7 +55,7 @@
       },
       "dependencies": {
         "@willbooster/shared-lib": "12.4.1",
-        "@willbooster/yaml": "1.0.2",
+        "@willbooster/yaml": "1.2.3",
         "zod": "4.6.7",
       },
       "devDependencies": {
@@ -525,7 +525,7 @@
 
     "@willbooster/wb": ["@willbooster/wb@26.5.1", "", { "dependencies": { "code-gauge": "15.0.2" }, "bin": { "wb": "bin/index.js" } }, "sha512-3SPtUNB7d7rsiRotuelCiUp0tUxScbOl/EYeTXmBfFjxg+jy8NFWzux7z2cnRRdNMq0+TrepgjFpzdQ4M/3ewA=="],
 
-    "@willbooster/yaml": ["@willbooster/yaml@1.0.2", "", {}, "sha512-U4rkwrB9dL8yIqNQ3k8EfnafLpYpkWgI+E+VXwY4lWtGJhyAI7UC+7ltoprDxX/38I9Oguvci7JWSpMBXgfqrA=="],
+    "@willbooster/yaml": ["@willbooster/yaml@1.2.3", "", {}, "sha512-SBBlRCZp49rqd5YgbUmkhW1wjXH4WLx1fOMxAGER+uQzhwrhRmNpuUo5/lY8nJRsn+q9BJ+hs/n8M98ahkuBFg=="],
 
     "@workflow/serde": ["@workflow/serde@4.1.0", "", {}, "sha512-pav4F2BoirECWR7Nf1TKt+2eETcBj7jj4cBefQ8VXQCA6NPkaKeLfj/zMgi+3zYV5ZIBT4GuUiphsj0/b9hPQQ=="],
 
