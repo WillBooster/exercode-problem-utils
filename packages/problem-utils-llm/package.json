@@ -40,14 +40,14 @@
     "verify-full": "bun wb verify --full"
   },
   "dependencies": {
-    "@ai-sdk/amazon-bedrock": "5.0.168",
-    "@ai-sdk/google": "4.0.146",
-    "@ai-sdk/openai": "4.0.141",
-    "@ai-sdk/openai-compatible": "3.0.109",
-    "@ai-sdk/xai": "5.0.67",
+    "@ai-sdk/amazon-bedrock": "5.0.172",
+    "@ai-sdk/google": "4.0.149",
+    "@ai-sdk/openai": "4.0.144",
+    "@ai-sdk/openai-compatible": "3.0.112",
+    "@ai-sdk/xai": "5.0.70",
     "@exercode/problem-utils": "workspace:*",
-    "@willbooster/shared-lib": "12.4.1",
-    "ai": "7.1.15",
+    "@willbooster/shared-lib": "12.4.5",
+    "ai": "7.1.20",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -55,7 +55,7 @@
     "@types/bun": "1.5.0",
     "@willbooster/oxlint-config": "1.4.9",
     "@willbooster/wb": "26.5.1",
-    "build-ts": "22.0.1",
+    "build-ts": "22.0.2",
     "oxlint": "1.99.0",
     "oxlint-tsgolint": "7.1.2000"
   },

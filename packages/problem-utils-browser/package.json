@@ -51,10 +51,10 @@
   },
   "dependencies": {
     "@exercode/problem-utils": "workspace:*",
-    "@willbooster/shared-lib": "12.4.1",
+    "@willbooster/shared-lib": "12.4.5",
     "highlight.js": "11.13.0",
     "html-encoding-sniffer": "7.0.0",
-    "marked": "18.4.2",
+    "marked": "18.4.4",
     "marked-cjk-friendly": "0.1.4",
     "marked-gfm-heading-id": "4.1.5",
     "prettier": "3.10.3",
@@ -68,7 +68,7 @@
     "@types/html-encoding-sniffer": "3.0.2",
     "@willbooster/oxlint-config": "1.4.9",
     "@willbooster/wb": "26.5.1",
-    "build-ts": "22.0.1",
+    "build-ts": "22.0.2",
     "oxlint": "1.99.0",
     "oxlint-tsgolint": "7.1.2000"
   },
