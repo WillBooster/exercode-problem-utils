@@ -21,7 +21,7 @@
         "@visulima/yaml": "2.0.0",
         "@willbooster/oxlint-config": "1.4.9",
         "@willbooster/prettier-config": "10.4.0",
-        "@willbooster/wb": "26.3.0",
+        "@willbooster/wb": "26.5.1",
         "build-ts": "22.0.1",
         "lefthook": "2.3.3",
         "oxlint": "1.99.0",
@@ -42,7 +42,7 @@
       },
       "devDependencies": {
         "@willbooster/prettier-config": "10.4.0",
-        "@willbooster/wb": "26.3.0",
+        "@willbooster/wb": "26.5.1",
         "prettier": "3.10.3",
         "prettier-plugin-java": "2.12.0",
       },
@@ -63,7 +63,7 @@
         "@types/bun": "1.5.0",
         "@willbooster/args": "1.3.1",
         "@willbooster/oxlint-config": "1.4.9",
-        "@willbooster/wb": "26.3.0",
+        "@willbooster/wb": "26.5.1",
         "build-ts": "22.0.1",
         "oxlint": "1.99.0",
         "oxlint-tsgolint": "7.1.2000",
@@ -94,7 +94,7 @@
         "@types/bun": "1.5.0",
         "@types/html-encoding-sniffer": "3.0.2",
         "@willbooster/oxlint-config": "1.4.9",
-        "@willbooster/wb": "26.3.0",
+        "@willbooster/wb": "26.5.1",
         "build-ts": "22.0.1",
         "oxlint": "1.99.0",
         "oxlint-tsgolint": "7.1.2000",
@@ -118,7 +118,7 @@
         "@tsconfig/bun": "1.0.12",
         "@types/bun": "1.5.0",
         "@willbooster/oxlint-config": "1.4.9",
-        "@willbooster/wb": "26.3.0",
+        "@willbooster/wb": "26.5.1",
         "build-ts": "22.0.1",
         "oxlint": "1.99.0",
         "oxlint-tsgolint": "7.1.2000",
@@ -126,7 +126,7 @@
     },
   },
   "overrides": {
-    "@semantic-release/npm": "npm:@willbooster/wb@26.3.0",
+    "@semantic-release/npm": "npm:@willbooster/wb@26.5.1",
   },
   "packages": {
     "@ai-sdk/amazon-bedrock": ["@ai-sdk/amazon-bedrock@5.0.168", "", { "dependencies": { "@ai-sdk/anthropic": "4.0.125", "@ai-sdk/openai": "4.0.141", "@ai-sdk/provider": "4.0.43", "@ai-sdk/provider-utils": "5.0.96", "@smithy/eventstream-codec": "^4.3.3", "@smithy/util-utf8": "^4.3.3", "aws4fetch": "^1.0.20" }, "peerDependencies": { "zod": "^3.25.76 || ^4.1.8" } }, "sha512-fcqGtbH9P6QnXaRk69zyq8GRnRk6Ts9wrN1XNLQ219PeI4QdBCRNhhepHISuuN3hQAAqdz8a2YmLpmsq4jg+Jw=="],
@@ -405,7 +405,7 @@
 
     "@semantic-release/github": ["@semantic-release/github@13.0.2", "", { "dependencies": { "@octokit/core": "^7.0.0", "@octokit/plugin-paginate-rest": "^16.0.0", "@octokit/plugin-retry": "^8.0.0", "@octokit/plugin-throttling": "^11.0.0", "@semantic-release/error": "^4.0.0", "aggregate-error": "^5.0.0", "debug": "^4.3.4", "dir-glob": "^3.0.1", "http-proxy-agent": "^9.0.0", "https-proxy-agent": "^9.0.0", "issue-parser": "^7.0.0", "lodash-es": "^4.17.21", "mime": "^4.0.0", "p-filter": "^4.0.0", "tinyglobby": "^0.2.14", "undici": "^8.0.0", "url-join": "^5.0.0" }, "peerDependencies": { "@semantic-release/core": ">=1.0.0" } }, "sha512-4njhEdkSz5hPhjf+Qw2iz2rO1nF1X3zgS5Cx1M8nwuORYBcd+EOpCAqYChzLP2GYJC1qJxq0qsauV5bdWepW3A=="],
 
-    "@semantic-release/npm": ["@willbooster/wb@26.3.0", "", { "dependencies": { "code-gauge": "15.0.2" }, "bin": { "wb": "bin/index.js" } }, "sha512-+d630FZkeXZZzCbBkD3j3aKksEfcRjVRCybmRRM82TVuPYdxUgryVp/AepfvLWE4IQMeGb9rj5r6sGzFgnSemA=="],
+    "@semantic-release/npm": ["@willbooster/wb@26.5.1", "", { "dependencies": { "code-gauge": "15.0.2" }, "bin": { "wb": "bin/index.js" } }, "sha512-3SPtUNB7d7rsiRotuelCiUp0tUxScbOl/EYeTXmBfFjxg+jy8NFWzux7z2cnRRdNMq0+TrepgjFpzdQ4M/3ewA=="],
 
     "@semantic-release/release-notes-generator": ["@semantic-release/release-notes-generator@15.0.1", "", { "dependencies": { "conventional-changelog-angular": "^9.0.0", "conventional-changelog-conventionalcommits": "^10.0.0", "conventional-changelog-writer": "^9.0.0", "conventional-commits-filter": "^6.0.0", "conventional-commits-parser": "^7.0.0", "debug": "^4.0.0", "import-from-esm": "^2.0.0", "lodash-es": "^4.17.21", "read-package-up": "^12.0.0" }, "peerDependencies": { "@semantic-release/core": ">=1.0.0" } }, "sha512-PPYc3qcxRT8gSkZyWn7az68DHXnqd1mDgoeAOM2cMF0IEmNSj9FLDjObOwVcZzdKbllBjo12Fq7MgM79vI1sjw=="],
 
@@ -523,7 +523,7 @@
 
     "@willbooster/shared-lib-node": ["@willbooster/shared-lib-node@14.0.0", "", { "dependencies": { "fast-glob": "3.3.3" } }, "sha512-/FUBEo4ihLBR58CG4de2q35GCfLGqAasuPohbMO+tAZEYh3yf6KAB1ICQnT9f22LHhc3Id6wZEC22SDiXsU9og=="],
 
-    "@willbooster/wb": ["@willbooster/wb@26.3.0", "", { "dependencies": { "code-gauge": "15.0.2" }, "bin": { "wb": "bin/index.js" } }, "sha512-+d630FZkeXZZzCbBkD3j3aKksEfcRjVRCybmRRM82TVuPYdxUgryVp/AepfvLWE4IQMeGb9rj5r6sGzFgnSemA=="],
+    "@willbooster/wb": ["@willbooster/wb@26.5.1", "", { "dependencies": { "code-gauge": "15.0.2" }, "bin": { "wb": "bin/index.js" } }, "sha512-3SPtUNB7d7rsiRotuelCiUp0tUxScbOl/EYeTXmBfFjxg+jy8NFWzux7z2cnRRdNMq0+TrepgjFpzdQ4M/3ewA=="],
 
     "@willbooster/yaml": ["@willbooster/yaml@1.0.2", "", {}, "sha512-U4rkwrB9dL8yIqNQ3k8EfnafLpYpkWgI+E+VXwY4lWtGJhyAI7UC+7ltoprDxX/38I9Oguvci7JWSpMBXgfqrA=="],
 
